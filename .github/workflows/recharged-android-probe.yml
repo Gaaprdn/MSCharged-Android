@@ -22,6 +22,25 @@ jobs:
           cd src
           git rev-parse HEAD | tee ../commit.txt
           python3 tools/setup_dependencies.py
+      - name: Patch platform Android
+        working-directory: src
+        run: |
+          python3 - <<'PY'
+          import pathlib,re
+          files=[pathlib.Path('CMakeLists.txt'),*pathlib.Path('cmake').glob('*.cmake')]
+          n=0
+          for f in files:
+              s=f.read_text()
+              new,a=re.subn(r'CMAKE_SYSTEM_NAME STREQUAL "Linux"','CMAKE_SYSTEM_NAME MATCHES "^(Linux|Android)$"',s)
+              new,b=re.subn(r'MATCHES "\^\(Linux\|(?!Android)',  'MATCHES "^(Linux|Android|',new)
+              if a+b: f.write_text(new); n+=a+b
+          print("diganti:",n)
+          d=pathlib.Path('cmake/Dawn.cmake'); s=d.read_text()
+          for k in ('WAYLAND','X11'):
+              s,c=re.subn(r'( +)set\(DAWN_USE_%s ON\)'%k, lambda m:f'{m[1]}if(ANDROID)\n{m[1]}    set(DAWN_USE_{k} OFF)\n{m[1]}else()\n{m[1]}    set(DAWN_USE_{k} ON)\n{m[1]}endif()', s)
+              assert c==1,k
+          d.write_text(s)
+          PY
       - name: Configure dan build (NDK arm64)
         run: |
           set -o pipefail
