@@ -192,6 +192,9 @@ jobs:
           SDLJAVA=$(find "$PWD/src" -type d -path '*android-project/app/src/main/java' | head -1)
           cp src/src/launcher/main.cpp launcher-main.cpp
           cp src/src/platform/session_log.cpp session-log.cpp
+          # sumber yang memuat modul game, untuk dianalisis
+          mkdir -p sumber-modul
+          grep -rlE "source module is missing|recharged_game_" src/src src/CMakeLists.txt src/cmake | xargs -r cp -t sumber-modul || true
           "$BIN/llvm-nm" -D --defined-only "$MAIN" | grep -w SDL_main
           mkdir -p apk/lib/arm64-v8a apk/java/id/uji/recharged apk/classes apk/dex
           # Fungsi pengganti untuk simbol yang belum ada + stdout/stderr ke logcat
@@ -305,7 +308,10 @@ jobs:
                       Os.setenv("XDG_CONFIG_HOME", dir, true);
                       Os.setenv("XDG_DATA_HOME", dir, true);
                       Os.setenv("XDG_CACHE_HOME", getCacheDir().getAbsolutePath(), true);
-                  } catch (Exception e) { android.util.Log.e("Recharged", "setenv", e); }
+                      java.io.File link = new java.io.File(dir, "recharged_game_eu.so");
+                      link.delete();
+                      Os.symlink(getApplicationInfo().nativeLibraryDir + "/recharged_game_eu.so", link.getAbsolutePath());
+                  } catch (Exception e) { android.util.Log.e("Recharged", "setup", e); }
                   super.onCreate(state);
               }
               @Override protected String[] getArguments() {
@@ -443,5 +449,6 @@ jobs:
             cek-simbol.txt
             launcher-main.cpp
             session-log.cpp
+            sumber-modul
             apk.log
           if-no-files-found: warn
