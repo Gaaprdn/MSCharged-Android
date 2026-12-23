@@ -43,7 +43,7 @@ jobs:
           # Aurora mencari sumber Java SDL; beri tahu lokasi SDL milik Recharged
           with open('cmake/SDL.cmake','a') as f:
               for v in ('sdl_SOURCE_DIR','SDL_SOURCE_DIR','SDL3_SOURCE_DIR'):
-                  f.write(f'\nset({v} "${{MSCHARGED_SDL_PREPARED}}")')
+                  f.write('\nset(' + v + ' "$' + '{MSCHARGED_SDL_PREPARED}")')
               f.write('\n')
           PY
       - name: Configure dan build (NDK arm64)
