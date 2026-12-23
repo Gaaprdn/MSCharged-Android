@@ -119,6 +119,16 @@ jobs:
                   PROPERTIES COMPILE_OPTIONS "-include;${CMAKE_SOURCE_DIR}/android_fpclassify.h")
           endif()
           ''')
+          # lld (linker NDK) tidak mengenal --require-defined, pakai --undefined
+          m=0
+          for f in [pathlib.Path('CMakeLists.txt'),*pathlib.Path('.').rglob('*.cmake'),*pathlib.Path('.').rglob('*/CMakeLists.txt')]:
+              if f.parts[0] in ('build','extern'): continue
+              t=f.read_text(errors='surrogateescape')
+              if '--require-defined' in t:
+                  m+=t.count('--require-defined')
+                  f.write_text(t.replace('--require-defined','--undefined'),errors='surrogateescape')
+          print("require-defined diganti:",m)
+          assert m
           PY
       - name: Configure dan build (NDK arm64)
         run: |
