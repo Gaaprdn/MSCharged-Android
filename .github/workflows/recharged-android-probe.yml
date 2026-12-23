@@ -101,6 +101,18 @@ jobs:
           '''
           f=pathlib.Path('src/platform/native_module_loader.cpp')
           f.write_text(shim+f.read_text())
+          # PhysicsPatch.cpp tidak boleh diubah (diverifikasi saat build), jadi
+          # makro disisipkan hanya untuk file itu. Di kode asli (MSL), 1 berarti NaN.
+          pathlib.Path('android_fpclassify.h').write_text(
+              '#ifdef __cplusplus\n#include <math.h>\n#define __fpclassifyf(x) (__builtin_isnan(x) ? 1 : 0)\n#endif\n')
+          with open('CMakeLists.txt','a') as f:
+              f.write('''
+          if(ANDROID)
+              set_source_files_properties(
+                  "${CMAKE_BINARY_DIR}/prepared/mscharged-decomp/source/src/Game/Physics/PhysicsPatch.cpp"
+                  PROPERTIES COMPILE_OPTIONS "-include;${CMAKE_SOURCE_DIR}/android_fpclassify.h")
+          endif()
+          ''')
           PY
       - name: Configure dan build (NDK arm64)
         run: |
@@ -125,14 +137,6 @@ jobs:
             -DMSCHARGED_BUILD_GX_CHECK=OFF \
             "-DCMAKE_CXX_STANDARD_LIBRARIES=-latomic -lm -lz" \
             -DRust_CARGO_TARGET=aarch64-linux-android 2>&1 | tee configure.log
-          # File ini baru ada setelah configure. Di kode asli (MSL), 1 berarti NaN.
-          python3 - <<'PY'
-          import pathlib,re
-          f=pathlib.Path('src/build/android/prepared/mscharged-decomp/source/src/Game/Physics/PhysicsPatch.cpp')
-          s,n=re.subn(r'__fpclassifyf\(([\w.]+)\) == 1', r'__builtin_isnan(\1)', f.read_text())
-          assert n==3, n
-          f.write_text(s)
-          PY
           cmake --build src/build/android --parallel 3 -- -k 0 2>&1 | tee build.log
       - name: Catat skrip SDL milik Aurora
         if: failure()
