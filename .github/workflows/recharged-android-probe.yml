@@ -181,6 +181,7 @@ jobs:
           wc -l cek-simbol.txt
       - name: Buat APK
         run: |
+          exec > >(tee apk.log) 2>&1
           NDK="$ANDROID_HOME/ndk/$NDK_VERSION"
           TC="$NDK/toolchains/llvm/prebuilt/linux-x86_64"
           BIN="$TC/bin"
@@ -207,6 +208,7 @@ jobs:
               return nullptr;
           }
           __attribute__((constructor)) static void redirect() {
+              if (const char* home = getenv("HOME")) chdir(home);
               if (pipe(fds)) return;
               setvbuf(stdout, nullptr, _IOLBF, 0); setvbuf(stderr, nullptr, _IONBF, 0);
               dup2(fds[1], 1); dup2(fds[1], 2);
@@ -250,6 +252,12 @@ jobs:
                       Os.setenv("XDG_CACHE_HOME", getCacheDir().getAbsolutePath(), true);
                   } catch (Exception e) { android.util.Log.e("Recharged", "setenv", e); }
                   super.onCreate(state);
+              }
+              @Override protected String[] getArguments() {
+                  java.io.File[] discs = new java.io.File(getExternalFilesDir(null), "disc").listFiles();
+                  if (discs != null) for (java.io.File f : discs)
+                      if (f.getName().startsWith("R4QP01.")) return new String[] {"--disc", f.getAbsolutePath()};
+                  return new String[0];
               }
               @Override protected String[] getLibraries() { return new String[] {"c++_shared", "stubs", "main"}; }
           }
@@ -320,12 +328,29 @@ jobs:
                       say("Disc siap: R4QP01." + ext);
                   } catch (Exception e) { say("Gagal: " + e); }
               }
+              private void appendLogs(File dir, StringBuilder log) throws IOException {
+                  File[] files = dir.listFiles();
+                  if (files == null) return;
+                  for (File f : files) {
+                      if (f.isDirectory()) { appendLogs(f, log); continue; }
+                      if (!f.getName().endsWith(".log")) continue;
+                      log.append("\n== ").append(f.getName()).append('\n');
+                      try (RandomAccessFile in = new RandomAccessFile(f, "r")) {
+                          in.seek(Math.max(0, in.length() - 30000));
+                          byte[] data = new byte[(int) (in.length() - in.getFilePointer())];
+                          in.readFully(data);
+                          log.append(new String(data, "UTF-8"));
+                      }
+                  }
+              }
               private void shareLog() {
                   try {
                       Process p = new ProcessBuilder("logcat", "-d", "-t", "2000").redirectErrorStream(true).start();
                       StringBuilder log = new StringBuilder(Build.MODEL + " Android " + Build.VERSION.RELEASE + "\n");
                       BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()));
                       for (String line; (line = r.readLine()) != null; ) log.append(line).append('\n');
+                      appendLogs(getFilesDir(), log);
+                      appendLogs(getExternalFilesDir(null), log);
                       String text = log.substring(Math.max(0, log.length() - 100000));
                       startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Share Log"));
                   } catch (Exception e) { say("Gagal: " + e); }
@@ -359,4 +384,5 @@ jobs:
             aurora-sdl.txt
             cek-simbol.txt
             launcher-main.cpp
+            apk.log
           if-no-files-found: warn
