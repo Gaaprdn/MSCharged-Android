@@ -113,10 +113,10 @@ jobs:
           if(ANDROID AND TARGET mscharged_original_loading_module)
               target_link_options(mscharged_original_loading_module PRIVATE "-Wl,--undefined-version")
           endif()
-          if(ANDROID AND TARGET recharged)
+          if(ANDROID)
               # SDLActivity memuat libmain.so; simbolnya harus terlihat oleh modul game
-              set_target_properties(recharged PROPERTIES OUTPUT_NAME libmain SUFFIX ".so")
-              target_link_options(recharged PRIVATE "-shared" "-Wl,-z,global")
+              set_target_properties(mscharged PROPERTIES OUTPUT_NAME libmain SUFFIX ".so")
+              target_link_options(mscharged PRIVATE "-shared" "-Wl,-z,global")
           endif()
           if(ANDROID)
               set_source_files_properties(
