@@ -113,6 +113,11 @@ jobs:
           if(ANDROID AND TARGET mscharged_original_loading_module)
               target_link_options(mscharged_original_loading_module PRIVATE "-Wl,--undefined-version")
           endif()
+          if(ANDROID AND TARGET recharged)
+              # SDLActivity memuat libmain.so; simbolnya harus terlihat oleh modul game
+              set_target_properties(recharged PROPERTIES OUTPUT_NAME libmain SUFFIX ".so")
+              target_link_options(recharged PRIVATE "-shared" "-Wl,-z,global")
+          endif()
           if(ANDROID)
               set_source_files_properties(
                   "${CMAKE_BINARY_DIR}/prepared/mscharged-decomp/source/src/Game/Physics/PhysicsPatch.cpp"
@@ -155,6 +160,23 @@ jobs:
             "-DCMAKE_CXX_STANDARD_LIBRARIES=-latomic -lm -lz" \
             -DRust_CARGO_TARGET=aarch64-linux-android 2>&1 | tee configure.log
           cmake --build src/build/android --parallel 3 -- -k 0 2>&1 | tee build.log
+      - name: Periksa simbol libmain.so dan modul PAL
+        run: |
+          NDK="$ANDROID_HOME/ndk/$NDK_VERSION"
+          BIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          SYS="$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android"
+          MAIN=$(find src/build/android -name libmain.so | head -1)
+          EU=$(find src/build/android -name recharged_game_eu.so | head -1)
+          test -n "$MAIN" && test -n "$EU"
+          {
+            echo "== Titik masuk di libmain.so"
+            "$BIN/llvm-nm" -D --defined-only "$MAIN" | grep -E " (main|SDL_main|JNI_OnLoad)$| Java_org_libsdl" | head -20 || true
+            echo "== Simbol modul PAL yang tidak tersedia"
+            "$BIN/llvm-nm" -D --undefined-only "$EU" | awk '$1=="U"{print $2}' | sed 's/@.*//' | sort -u > perlu.txt
+            "$BIN/llvm-nm" -D --defined-only "$MAIN" "$SYS"/33/*.so "$SYS"/libc++_shared.so 2>/dev/null | awk 'NF==3{print $3}' | sed 's/@.*//' | sort -u > ada.txt
+            comm -23 perlu.txt ada.txt | "$BIN/llvm-cxxfilt"
+          } > cek-simbol.txt
+          wc -l cek-simbol.txt
       - name: Catat skrip SDL milik Aurora
         if: failure()
         run: cp src/build/android/prepared/aurora/source/cmake/AuroraSDL3Provider.cmake aurora-sdl.txt || true
@@ -168,4 +190,5 @@ jobs:
             configure.log
             build.log
             aurora-sdl.txt
+            cek-simbol.txt
           if-no-files-found: warn
