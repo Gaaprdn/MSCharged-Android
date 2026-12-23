@@ -117,6 +117,8 @@ jobs:
               # SDLActivity memuat libmain.so; simbolnya harus terlihat oleh modul game
               set_target_properties(mscharged PROPERTIES OUTPUT_NAME libmain SUFFIX ".so")
               target_link_options(mscharged PRIVATE "-shared" "-Wl,-z,global")
+              # objek program utama harus PIC karena kini menjadi library
+              target_compile_options(mscharged PRIVATE "-fPIC")
           endif()
           if(ANDROID)
               set_source_files_properties(
