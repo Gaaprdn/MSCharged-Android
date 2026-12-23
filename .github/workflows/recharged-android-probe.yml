@@ -183,6 +183,8 @@ jobs:
           {
             echo "== Titik masuk di libmain.so"
             "$BIN/llvm-nm" -D --defined-only "$MAIN" | grep -E " (main|SDL_main|JNI_OnLoad)$| Java_org_libsdl" | head -20 || true
+            echo "== JNI AuroraSurface di libmain.so"
+            "$BIN/llvm-nm" -D --defined-only "$MAIN" | grep nativeSetSurfaceReady || echo "(TIDAK DITEMUKAN)"
             echo "== Simbol modul PAL yang tidak tersedia"
             "$BIN/llvm-nm" -D --undefined-only "$EU" | awk '$1=="U"{print $2}' | sed 's/@.*//' | sort -u > perlu.txt
             "$BIN/llvm-nm" -D --defined-only "$MAIN" "$SYS"/33/*.so "$SYS"/libc++_shared.so 2>/dev/null | awk 'NF==3{print $3}' | sed 's/@.*//' | sort -u > ada.txt
@@ -209,7 +211,7 @@ jobs:
           mkdir -p sumber-startup
           grep -rlE "PrepareGraphicsForGame|poll_events" src/src src/build/android/prepared/aurora/source/lib 2>/dev/null | xargs -r cp --parents -t sumber-startup || true
           "$BIN/llvm-nm" -D --defined-only "$MAIN" | grep -w SDL_main
-          mkdir -p apk/lib/arm64-v8a apk/java/id/uji/recharged apk/classes apk/dex
+          mkdir -p apk/lib/arm64-v8a apk/java/id/uji/recharged apk/java/dev/encounter/aurora apk/classes apk/dex
           # Fungsi pengganti untuk simbol yang belum ada + stdout/stderr ke logcat
           python3 - <<'PY'
           names=[n for n in open('perlu.txt').read().split() if n not in set(open('ada.txt').read().split())]
@@ -309,6 +311,12 @@ jobs:
             </application>
           </manifest>
           XML
+          cat > apk/java/dev/encounter/aurora/AuroraSurface.java <<'JAVA'
+          package dev.encounter.aurora;
+          public final class AuroraSurface {
+              public static native void nativeSetSurfaceReady(boolean ready);
+          }
+          JAVA
           cat > apk/java/id/uji/recharged/GameActivity.java <<'JAVA'
           package id.uji.recharged;
           import android.os.Bundle;
@@ -328,6 +336,19 @@ jobs:
                       Os.symlink(getApplicationInfo().nativeLibraryDir + "/recharged_game_eu.so", link.getAbsolutePath());
                   } catch (Exception e) { android.util.Log.e("Recharged", "setup", e); }
                   super.onCreate(state);
+                  setSurfaceReady(true);
+              }
+              private static void setSurfaceReady(boolean ready) {
+                  try { dev.encounter.aurora.AuroraSurface.nativeSetSurfaceReady(ready); }
+                  catch (Throwable t) { android.util.Log.e("Recharged", "nativeSetSurfaceReady", t); }
+              }
+              @Override protected void onResume() {
+                  super.onResume();
+                  setSurfaceReady(true);
+              }
+              @Override protected void onPause() {
+                  setSurfaceReady(false);
+                  super.onPause();
               }
               @Override protected String[] getArguments() {
                   java.io.File[] discs = new java.io.File(getExternalFilesDir(null), "disc").listFiles();
