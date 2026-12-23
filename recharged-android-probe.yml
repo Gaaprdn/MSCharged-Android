@@ -1,0 +1,48 @@
+name: Uji Recharged untuk Android
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Alat build
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build tcl
+          rustup target add aarch64-linux-android
+      - name: Ambil Recharged dan dependensi
+        run: |
+          git clone --depth 1 --branch stable https://github.com/previouslevelgames/recharged.git src
+          cd src
+          git rev-parse HEAD | tee ../commit.txt
+          python3 tools/setup_dependencies.py
+      - name: Configure dan build (NDK arm64)
+        run: |
+          set -o pipefail
+          NDK="$ANDROID_NDK_LATEST_HOME"
+          BIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$BIN/aarch64-linux-android29-clang"
+          export CC_aarch64_linux_android="$BIN/aarch64-linux-android29-clang"
+          export AR_aarch64_linux_android="$BIN/llvm-ar"
+          cmake -S src -B build -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-29 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DRust_CARGO_TARGET=aarch64-linux-android 2>&1 | tee configure.log
+          cmake --build build --parallel 3 -- -k 0 2>&1 | tee build.log
+      - name: Unggah log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: probe-logs
+          path: |
+            commit.txt
+            configure.log
+            build.log
+          if-no-files-found: warn
