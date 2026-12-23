@@ -6,6 +6,10 @@ on:
 permissions:
   contents: read
 
+env:
+  RECHARGED_COMMIT: 16f5ff41568f6d97f5b7d384be832187da3e70ab
+  NDK_VERSION: 30.0.16248370
+
 jobs:
   probe:
     runs-on: ubuntu-24.04
@@ -18,8 +22,11 @@ jobs:
           rustup target add aarch64-linux-android
       - name: Ambil Recharged dan dependensi
         run: |
-          git clone --depth 1 --branch stable https://github.com/previouslevelgames/recharged.git src
+          git init -q src
           cd src
+          git remote add origin https://github.com/previouslevelgames/recharged.git
+          git fetch --depth 1 origin "$RECHARGED_COMMIT"
+          git checkout -q FETCH_HEAD
           git rev-parse HEAD | tee ../commit.txt
           python3 tools/setup_dependencies.py
       - name: Patch platform Android
@@ -40,16 +47,29 @@ jobs:
               s,c=re.subn(r'( +)set\(DAWN_USE_%s ON\)'%k, lambda m:f'{m[1]}if(ANDROID)\n{m[1]}    set(DAWN_USE_{k} OFF)\n{m[1]}else()\n{m[1]}    set(DAWN_USE_{k} ON)\n{m[1]}endif()', s)
               assert c==1,k
           d.write_text(s)
-          # Aurora mencari sumber Java SDL; beri tahu lokasi SDL milik Recharged
+          # Daftarkan lokasi SDL ke FetchContent agar Aurora menemukan sumber Java.
+          # SOURCE_SUBDIR yang tidak ada membuat SDL tidak ditambahkan dua kali.
           with open('cmake/SDL.cmake','a') as f:
-              for v in ('sdl_SOURCE_DIR','SDL_SOURCE_DIR','SDL3_SOURCE_DIR'):
-                  f.write('\nset(' + v + ' "$' + '{MSCHARGED_SDL_PREPARED}")')
-              f.write('\n')
+              f.write('''
+          if(ANDROID)
+              if(NOT IS_DIRECTORY "${MSCHARGED_SDL_PREPARED}/android-project/app/src/main/java/org/libsdl/app")
+                  message(FATAL_ERROR "Java SDL tidak ada di: [${MSCHARGED_SDL_PREPARED}]")
+              endif()
+              include(FetchContent)
+              FetchContent_Declare(SDL
+                  SOURCE_DIR "${MSCHARGED_SDL_PREPARED}"
+                  SOURCE_SUBDIR tidak-ada)
+              FetchContent_MakeAvailable(SDL)
+          endif()
+          ''')
           PY
       - name: Configure dan build (NDK arm64)
         run: |
           set -o pipefail
-          NDK="$ANDROID_NDK_LATEST_HOME"
+          NDK="$ANDROID_HOME/ndk/$NDK_VERSION"
+          if [ ! -d "$NDK" ]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION"
+          fi
           BIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$BIN/aarch64-linux-android29-clang"
           export CC_aarch64_linux_android="$BIN/aarch64-linux-android29-clang"
