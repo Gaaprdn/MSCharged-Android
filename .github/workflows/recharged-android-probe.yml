@@ -203,6 +203,7 @@ jobs:
           #include <stdlib.h>
           #include <unistd.h>
           #include <dirent.h>
+          #include <fcntl.h>
           #include <dlfcn.h>
           #include <signal.h>
           #include <string.h>
@@ -224,7 +225,8 @@ jobs:
                   if (tid <= 0 || tid == gettid()) continue;
                   char path[64], stat[256] = {0};
                   snprintf(path, sizeof path, "/proc/self/task/%d/stat", tid);
-                  if (FILE* f = fopen(path, "r")) { fgets(stat, sizeof stat, f); fclose(f); }
+                  int fd = open(path, O_RDONLY);
+                  if (fd >= 0) { read(fd, stat, sizeof stat - 1); close(fd); }
                   done = 0;
                   if (syscall(SYS_tgkill, getpid(), tid, SIGRTMIN + 5)) continue;
                   for (int i = 0; i < 100 && !done; i++) usleep(2000);
@@ -250,8 +252,10 @@ jobs:
           }
           static int fds[2];
           static void* pump(void*) {
-              FILE* in = fdopen(fds[0], "r"); char line[1024];
-              while (fgets(line, sizeof line, in)) __android_log_write(ANDROID_LOG_INFO, "Recharged", line);
+              char buf[1024]; ssize_t n;
+              while ((n = read(fds[0], buf, sizeof buf - 1)) > 0) {
+                  buf[n] = 0; __android_log_write(ANDROID_LOG_INFO, "Recharged", buf);
+              }
               return nullptr;
           }
           __attribute__((constructor)) static void redirect() {
