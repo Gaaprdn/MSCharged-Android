@@ -136,6 +136,16 @@ jobs:
                   f.write_text(t.replace('--require-defined','--undefined'),errors='surrogateescape')
           print("require-defined diganti:",m)
           assert m
+          # Android tidak mendukung ukuran window (SDL mengembalikan false), jadi dilewati
+          f=pathlib.Path('src/runtime/original_game.cpp'); s=f.read_text()
+          for old,new in (
+              ('Check(SDL_SetWindowMinimumSize(host.window,1,1), "SDL window minimum rejected");',
+               '\n#ifndef __ANDROID__\nCheck(SDL_SetWindowMinimumSize(host.window,1,1), "SDL window minimum rejected");\n#endif\n'),
+              ('const bool setWindowSize=true;',
+               '\n#ifdef __ANDROID__\nconst bool setWindowSize=false;\n#else\nconst bool setWindowSize=true;\n#endif\n')):
+              assert s.count(old)==1,old
+              s=s.replace(old,new)
+          f.write_text(s)
           PY
       - name: Configure dan build (NDK arm64)
         run: |
