@@ -179,6 +179,171 @@ jobs:
             comm -23 perlu.txt ada.txt | "$BIN/llvm-cxxfilt"
           } > cek-simbol.txt
           wc -l cek-simbol.txt
+      - name: Buat APK
+        run: |
+          NDK="$ANDROID_HOME/ndk/$NDK_VERSION"
+          TC="$NDK/toolchains/llvm/prebuilt/linux-x86_64"
+          BIN="$TC/bin"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          JAR="$ANDROID_HOME/platforms/android-35/android.jar"
+          MAIN=$(find src/build/android -name libmain.so | head -1)
+          EU=$(find src/build/android -name recharged_game_eu.so | head -1)
+          SDLJAVA=$(find "$PWD/src" -type d -path '*android-project/app/src/main/java' | head -1)
+          cp src/src/launcher/main.cpp launcher-main.cpp
+          "$BIN/llvm-nm" -D --defined-only "$MAIN" | grep -w SDL_main
+          mkdir -p apk/lib/arm64-v8a apk/java/id/uji/recharged apk/classes apk/dex
+          # Fungsi pengganti untuk simbol yang belum ada + stdout/stderr ke logcat
+          python3 - <<'PY'
+          names=[n for n in open('perlu.txt').read().split() if n not in set(open('ada.txt').read().split())]
+          out=['''#include <android/log.h>
+          #include <pthread.h>
+          #include <stdio.h>
+          #include <stdlib.h>
+          #include <unistd.h>
+          static int fds[2];
+          static void* pump(void*) {
+              FILE* in = fdopen(fds[0], "r"); char line[1024];
+              while (fgets(line, sizeof line, in)) __android_log_write(ANDROID_LOG_INFO, "Recharged", line);
+              return nullptr;
+          }
+          __attribute__((constructor)) static void redirect() {
+              if (pipe(fds)) return;
+              setvbuf(stdout, nullptr, _IOLBF, 0); setvbuf(stderr, nullptr, _IONBF, 0);
+              dup2(fds[1], 1); dup2(fds[1], 2);
+              pthread_t t; pthread_create(&t, nullptr, pump, nullptr);
+          }''']
+          for i,n in enumerate(names):
+              dtor=n.startswith('_Z') and n.endswith(('D0Ev','D1Ev','D2Ev'))
+              end='' if dtor else ' abort();'
+              out.append(f'extern "C" void stub{i}() __asm__("{n}");\nextern "C" void stub{i}() {{ __android_log_print(ANDROID_LOG_ERROR, "Recharged", "STUB: {n}");{end} }}')
+          open('apk/stubs.cpp','w').write('\n'.join(out)+'\n')
+          PY
+          "$BIN/aarch64-linux-android33-clang++" -shared -fPIC apk/stubs.cpp -o apk/lib/arm64-v8a/libstubs.so -llog -Wl,-z,global -static-libstdc++
+          cp "$MAIN" "$EU" "$TC/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" apk/lib/arm64-v8a/
+          "$BIN/llvm-strip" --strip-unneeded apk/lib/arm64-v8a/*.so
+          cat > apk/AndroidManifest.xml <<'XML'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="id.uji.recharged" android:versionCode="1" android:versionName="0.1">
+            <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="35"/>
+            <uses-permission android:name="android.permission.INTERNET"/>
+            <uses-permission android:name="android.permission.VIBRATE"/>
+            <application android:label="Recharged Uji" android:debuggable="true" android:extractNativeLibs="true" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+              <activity android:name=".LauncherActivity" android:exported="true">
+                <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+              </activity>
+              <activity android:name=".GameActivity" android:process=":game" android:screenOrientation="sensorLandscape"
+                android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density|navigation"
+                android:theme="@android:style/Theme.NoTitleBar.Fullscreen"/>
+            </application>
+          </manifest>
+          XML
+          cat > apk/java/id/uji/recharged/GameActivity.java <<'JAVA'
+          package id.uji.recharged;
+          import android.os.Bundle;
+          import android.system.Os;
+          public class GameActivity extends org.libsdl.app.SDLActivity {
+              @Override protected void onCreate(Bundle state) {
+                  try {
+                      String dir = getFilesDir().getAbsolutePath();
+                      Os.setenv("HOME", dir, true);
+                      Os.setenv("XDG_CONFIG_HOME", dir, true);
+                      Os.setenv("XDG_DATA_HOME", dir, true);
+                      Os.setenv("XDG_CACHE_HOME", getCacheDir().getAbsolutePath(), true);
+                  } catch (Exception e) { android.util.Log.e("Recharged", "setenv", e); }
+                  super.onCreate(state);
+              }
+              @Override protected String[] getLibraries() { return new String[] {"c++_shared", "stubs", "main"}; }
+          }
+          JAVA
+          cat > apk/java/id/uji/recharged/LauncherActivity.java <<'JAVA'
+          package id.uji.recharged;
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.net.Uri;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.widget.*;
+          import java.io.*;
+          public class LauncherActivity extends Activity {
+              private TextView status;
+              @Override protected void onCreate(Bundle state) {
+                  super.onCreate(state);
+                  LinearLayout box = new LinearLayout(this);
+                  box.setOrientation(LinearLayout.VERTICAL);
+                  box.setPadding(48, 160, 48, 48);
+                  status = new TextView(this);
+                  File[] old = discDir().listFiles();
+                  status.setText(old != null && old.length > 0 ? "Disc: " + old[0].getName() : "Belum ada disc");
+                  box.addView(status);
+                  button(box, "Pilih disc PAL (R4QP01)", () -> startActivityForResult(
+                      new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 1));
+                  button(box, "Mulai", () -> startActivity(new Intent(this, GameActivity.class)));
+                  button(box, "Share Log", this::shareLog);
+                  setContentView(box);
+              }
+              private void button(LinearLayout box, String text, Runnable action) {
+                  Button b = new Button(this);
+                  b.setText(text);
+                  b.setOnClickListener(v -> action.run());
+                  box.addView(b);
+              }
+              private File discDir() { File d = new File(getExternalFilesDir(null), "disc"); d.mkdirs(); return d; }
+              private void say(String text) { android.util.Log.i("Recharged", text); runOnUiThread(() -> status.setText(text)); }
+              @Override protected void onActivityResult(int request, int result, Intent data) {
+                  if (result != RESULT_OK || data == null) return;
+                  Uri uri = data.getData();
+                  new Thread(() -> copy(uri)).start();
+              }
+              private void copy(Uri uri) {
+                  try (InputStream in = new BufferedInputStream(getContentResolver().openInputStream(uri), 1 << 20)) {
+                      byte[] head = new byte[0x208];
+                      in.mark(head.length);
+                      new DataInputStream(in).readFully(head);
+                      in.reset();
+                      String magic = new String(head, 0, 4, "US-ASCII");
+                      int at = magic.equals("WBFS") ? 0x200 : magic.startsWith("RVZ") || magic.startsWith("WIA") ? 0x58 : 0;
+                      String id = new String(head, at, 6, "US-ASCII");
+                      if (!id.equals("R4QP01")) { say("Disc ditolak, ID: " + id); return; }
+                      File[] old = discDir().listFiles();
+                      if (old != null) for (File f : old) f.delete();
+                      String ext = at == 0x200 ? "wbfs" : at == 0x58 ? "rvz" : "iso";
+                      File tmp = new File(discDir(), "disc.part");
+                      try (OutputStream out = new FileOutputStream(tmp)) {
+                          byte[] buf = new byte[1 << 20];
+                          long total = 0;
+                          for (int n; (n = in.read(buf)) > 0; ) {
+                              out.write(buf, 0, n);
+                              total += n;
+                              if (total % (100 << 20) < n) say("Menyalin: " + (total >> 20) + " MB");
+                          }
+                      }
+                      tmp.renameTo(new File(discDir(), "R4QP01." + ext));
+                      say("Disc siap: R4QP01." + ext);
+                  } catch (Exception e) { say("Gagal: " + e); }
+              }
+              private void shareLog() {
+                  try {
+                      Process p = new ProcessBuilder("logcat", "-d", "-t", "2000").redirectErrorStream(true).start();
+                      StringBuilder log = new StringBuilder(Build.MODEL + " Android " + Build.VERSION.RELEASE + "\n");
+                      BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()));
+                      for (String line; (line = r.readLine()) != null; ) log.append(line).append('\n');
+                      String text = log.substring(Math.max(0, log.length() - 100000));
+                      startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Share Log"));
+                  } catch (Exception e) { say("Gagal: " + e); }
+              }
+          }
+          JAVA
+          javac -source 11 -target 11 -classpath "$JAR" -d apk/classes $(find "$SDLJAVA" apk/java -name '*.java')
+          "$BT/d8" --min-api 33 --lib "$JAR" --output apk/dex $(find apk/classes -name '*.class')
+          "$BT/aapt2" link -o apk/base.apk --manifest apk/AndroidManifest.xml -I "$JAR"
+          (cd apk && zip -qj base.apk dex/*.dex && zip -qr base.apk lib)
+          "$BT/zipalign" -f -p 4 apk/base.apk apk/aligned.apk
+          keytool -genkeypair -keystore apk/key.jks -storepass android -keypass android -alias uji -keyalg RSA -validity 10000 -dname CN=Uji
+          "$BT/apksigner" sign --ks apk/key.jks --ks-pass pass:android --out recharged-uji.apk apk/aligned.apk
+      - name: Unggah APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: recharged-apk
+          path: recharged-uji.apk
       - name: Catat skrip SDL milik Aurora
         if: failure()
         run: cp src/build/android/prepared/aurora/source/cmake/AuroraSDL3Provider.cmake aurora-sdl.txt || true
@@ -193,4 +358,5 @@ jobs:
             build.log
             aurora-sdl.txt
             cek-simbol.txt
+            launcher-main.cpp
           if-no-files-found: warn
