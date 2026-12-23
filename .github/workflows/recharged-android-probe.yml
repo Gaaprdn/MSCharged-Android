@@ -40,6 +40,11 @@ jobs:
               s,c=re.subn(r'( +)set\(DAWN_USE_%s ON\)'%k, lambda m:f'{m[1]}if(ANDROID)\n{m[1]}    set(DAWN_USE_{k} OFF)\n{m[1]}else()\n{m[1]}    set(DAWN_USE_{k} ON)\n{m[1]}endif()', s)
               assert c==1,k
           d.write_text(s)
+          # Aurora mencari sumber Java SDL; beri tahu lokasi SDL milik Recharged
+          with open('cmake/SDL.cmake','a') as f:
+              for v in ('sdl_SOURCE_DIR','SDL_SOURCE_DIR','SDL3_SOURCE_DIR'):
+                  f.write(f'\nset({v} "${{MSCHARGED_SDL_PREPARED}}")')
+              f.write('\n')
           PY
       - name: Configure dan build (NDK arm64)
         run: |
@@ -58,6 +63,9 @@ jobs:
             -DBUILD_TESTING=OFF \
             -DRust_CARGO_TARGET=aarch64-linux-android 2>&1 | tee configure.log
           cmake --build src/build/android --parallel 3 -- -k 0 2>&1 | tee build.log
+      - name: Catat skrip SDL milik Aurora
+        if: failure()
+        run: cp src/build/android/prepared/aurora/source/cmake/AuroraSDL3Provider.cmake aurora-sdl.txt || true
       - name: Unggah log
         if: always()
         uses: actions/upload-artifact@v4
@@ -67,4 +75,5 @@ jobs:
             commit.txt
             configure.log
             build.log
+            aurora-sdl.txt
           if-no-files-found: warn
