@@ -107,6 +107,9 @@ jobs:
               '#ifdef __cplusplus\n#include <math.h>\n#define __fpclassifyf(x) (__builtin_isnan(x) ? 1 : 0)\n#endif\n')
           with open('CMakeLists.txt','a') as f:
               f.write('''
+          if(TARGET mscharged-gx-check)
+              set_target_properties(mscharged-gx-check PROPERTIES EXCLUDE_FROM_ALL TRUE)
+          endif()
           if(ANDROID)
               set_source_files_properties(
                   "${CMAKE_BINARY_DIR}/prepared/mscharged-decomp/source/src/Game/Physics/PhysicsPatch.cpp"
@@ -128,12 +131,12 @@ jobs:
           # NDK menolak target tanpa versi API
           export CFLAGS_aarch64_linux_android="--target=aarch64-linux-android33"
           export CXXFLAGS_aarch64_linux_android="--target=aarch64-linux-android33"
-          # Simbol di version script yang tidak ada jangan dianggap error
-          export LDFLAGS="-Wl,--undefined-version"
           cmake -S src --preset release -B src/build/android \
             -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-33 \
             -DBUILD_TESTING=OFF \
+            -DANDROID_STL=c++_shared \
+            -DANDROID_ALLOW_UNDEFINED_VERSION_SCRIPT_SYMBOLS=ON \
             -DMSCHARGED_BUILD_GX_CHECK=OFF \
             "-DCMAKE_CXX_STANDARD_LIBRARIES=-latomic -lm -lz" \
             -DRust_CARGO_TARGET=aarch64-linux-android 2>&1 | tee configure.log
