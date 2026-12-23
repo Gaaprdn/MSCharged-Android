@@ -205,6 +205,9 @@ jobs:
           # sumber yang memuat modul game, untuk dianalisis
           mkdir -p sumber-modul
           grep -rlE "source module is missing|recharged_game_" src/src src/CMakeLists.txt src/cmake | xargs -r cp -t sumber-modul || true
+          # sumber fungsi startup & event loop untuk diagnostik jeda SDL_WaitEventTimeoutNS
+          mkdir -p sumber-startup
+          grep -rlE "PrepareGraphicsForGame|poll_events" src/src src/build/android/prepared/aurora/source/lib 2>/dev/null | xargs -r cp --parents -t sumber-startup || true
           "$BIN/llvm-nm" -D --defined-only "$MAIN" | grep -w SDL_main
           mkdir -p apk/lib/arm64-v8a apk/java/id/uji/recharged apk/classes apk/dex
           # Fungsi pengganti untuk simbol yang belum ada + stdout/stderr ke logcat
@@ -318,6 +321,8 @@ jobs:
                       Os.setenv("XDG_CONFIG_HOME", dir, true);
                       Os.setenv("XDG_DATA_HOME", dir, true);
                       Os.setenv("XDG_CACHE_HOME", getCacheDir().getAbsolutePath(), true);
+                      // Workaround bug SDL3 Android (libsdl-org/SDL#16713): cegah busy-loop poll sentinel
+                      Os.setenv("SDL_POLL_SENTINEL", "0", true);
                       java.io.File link = new java.io.File(dir, "recharged_game_eu.so");
                       link.delete();
                       Os.symlink(getApplicationInfo().nativeLibraryDir + "/recharged_game_eu.so", link.getAbsolutePath());
@@ -416,7 +421,7 @@ jobs:
               }
               private void shareLog() {
                   try {
-                      Process p = new ProcessBuilder("logcat", "-d", "-t", "2000").redirectErrorStream(true).start();
+                      Process p = new ProcessBuilder("logcat", "-d", "-t", "5000").redirectErrorStream(true).start();
                       StringBuilder log = new StringBuilder(Build.MODEL + " Android " + Build.VERSION.RELEASE + "\n");
                       BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()));
                       for (String line; (line = r.readLine()) != null; ) log.append(line).append('\n');
@@ -460,5 +465,6 @@ jobs:
             launcher-main.cpp
             session-log.cpp
             sumber-modul
+            sumber-startup
             apk.log
           if-no-files-found: warn
