@@ -229,17 +229,30 @@ void DrawDisplay(const PageModel& model, List& list, PageActions& actions)
     }
     list.Caption("TAMPILAN (PRDN)");
 #if defined(__ANDROID__)
-    list.Note("Original = bawaan game (1x). Resolusi 3D otomatis mengikuti Grafik.");
+    list.Note("Original = bawaan game (480p), Native = sesuai resolusi layar device.");
+    if (!settings.resolutions.empty())
+        if (const auto picked = list.Choice("Resolusi", settings.resolutions, settings.resolution,
+                                            "Original = 480p bawaan Wii, Native = resolusi layar device."))
+            actions.setting = GameSettingChange{GameSetting::Resolution, *picked};
     {
-        static const std::vector<std::string> kGraphicsOptions{"Low", "Medium", "Original", "Max"};
-        static int gfxIdx = 2;
-        if (const auto picked = list.Choice("Grafik", kGraphicsOptions, gfxIdx,
-                                            "Low = 1x ringan, Medium = 1x tajam, Original = 1x bawaan Wii, Max = 2x tajam."))
+        static const std::vector<std::string> kGraphicsOptions{"Very Low", "Low", "Medium", "Original", "Max"};
+        static int gfxIdx = 0;
+        if (const auto picked = list.Choice(
+                "Grafik", kGraphicsOptions, gfxIdx,
+                "Very Low = semua off (clean), Low = semua off (sharp), Medium = penonton ON (efek berat off), Original = bawaan Wii, Max = full detail."))
         {
             gfxIdx = *picked;
             android_bridge::RequestGraphicsPreset(gfxIdx);
         }
     }
+    if (const auto drs = list.Switch("Dynamic Resolusi", android_bridge::IsDrsEnabled(),
+                                     "Otomatis turun 1 tingkat saat animasi/selebrasi berat dan kembali saat lancar.",
+                                     "Off", "On"))
+        android_bridge::SetDrsEnabled(*drs);
+    if (const auto logOn = list.Switch("Log Frame (CSV)", android_bridge::IsFrameLogEnabled(),
+                                       "Matikan agar menu & game lebih ringan (tanpa tulis CSV tiap frame).",
+                                       "Off", "On"))
+        android_bridge::SetFrameLogEnabled(*logOn);
 #else
     list.Note("Original = bawaan game, Native = sesuai spek device.");
     {
@@ -2818,6 +2831,8 @@ std::atomic<bool> s_layoutEditReq{false};
 std::atomic<int> s_fpsSkin{1}; // default: Simple
 std::atomic<int> s_fpsSkinFromNative{-1};
 std::atomic<int> s_graphicsPreset{-1};
+std::atomic<bool> s_drsEnabled{true};
+std::atomic<bool> s_frameLogEnabled{false};
 } // namespace
 
 void SetGameFps(int fps) { s_gameFps.store(fps, std::memory_order_relaxed); }
@@ -2850,9 +2865,15 @@ int TakeFpsSkinFromNative() { return s_fpsSkinFromNative.exchange(-1, std::memor
 
 void RequestGraphicsPreset(int preset)
 {
-    s_graphicsPreset.store(std::clamp(preset, 0, 3), std::memory_order_release);
+    s_graphicsPreset.store(std::clamp(preset, 0, 4), std::memory_order_release);
 }
 
 int TakeGraphicsPreset() { return s_graphicsPreset.exchange(-1, std::memory_order_acq_rel); }
+
+void SetDrsEnabled(bool enabled) { s_drsEnabled.store(enabled, std::memory_order_relaxed); }
+bool IsDrsEnabled() { return s_drsEnabled.load(std::memory_order_relaxed); }
+
+void SetFrameLogEnabled(bool enabled) { s_frameLogEnabled.store(enabled, std::memory_order_relaxed); }
+bool IsFrameLogEnabled() { return s_frameLogEnabled.load(std::memory_order_relaxed); }
 } // namespace android_bridge
 } // namespace mscharged::ui

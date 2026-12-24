@@ -20,6 +20,11 @@ public class GameActivity extends org.libsdl.app.SDLActivity {
             Os.symlink(getApplicationInfo().nativeLibraryDir + "/recharged_game_eu.so", link.getAbsolutePath());
         } catch (Exception e) { android.util.Log.e("Recharged", "setup", e); }
         super.onCreate(state);
+        try {
+            android.view.WindowManager.LayoutParams lp = getWindow().getAttributes();
+            lp.preferredRefreshRate = 60.0f;
+            getWindow().setAttributes(lp);
+        } catch (Throwable ignored) {}
         setSurfaceReady(true);
         touchOverlay = new TouchControlsOverlay(this);
         addContentView(touchOverlay, new ViewGroup.LayoutParams(

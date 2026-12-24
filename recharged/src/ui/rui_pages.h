@@ -298,8 +298,14 @@ void SetFpsSkinFromNative(int skin);
 int GetFpsSkin();
 int TakeFpsSkinFromNative(); // -1 if unchanged by native Settings
 
-// 0 = Low, 1 = Medium, 2 = Original, 3 = Max (-1 if none pending)
+// 0 = Very Low, 1 = Low, 2 = Medium, 3 = Original, 4 = Max (-1 if none pending)
 void RequestGraphicsPreset(int preset);
 int TakeGraphicsPreset();
+
+void SetDrsEnabled(bool enabled);
+bool IsDrsEnabled();
+
+void SetFrameLogEnabled(bool enabled);
+bool IsFrameLogEnabled();
 } // namespace android_bridge
 } // namespace mscharged::ui

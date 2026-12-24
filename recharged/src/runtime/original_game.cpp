@@ -1276,11 +1276,7 @@ const bool setWindowSize=true;
                 aspectWidth,aspectHeight);
             // display.resolution: the source EFB's render size. Viewport, scissor,
             // copies and pixel accesses map the game's 640x448 coordinates onto it.
-            #ifdef __ANDROID__
-            efbScale=1.0f;
-#else
             efbScale=mscharged::RenderScale(launch.settings.resolution);
-#endif
             // window: one EFB pixel per window pixel of the displayed 4:3/16:9
             // picture (the whole window when it fills it). Locked for every
             // resolution: the 3D resolution hotkeys can switch to it.
@@ -1855,15 +1851,11 @@ const bool setWindowSize=true;
         // Also switched in the menus' DISPLAY page (from the next match).
         auto* configurePerformanceMode=reinterpret_cast<void(*)(bool)>(
             mscharged::platform::FindNativeModuleSymbol(module,"charged_configure_performance_mode"));
+        auto* configureGraphicsLevel=reinterpret_cast<void(*)(int)>(
+            mscharged::platform::FindNativeModuleSymbol(module,"charged_configure_graphics_level"));
         {
-            #ifdef __ANDROID__
-            launch.settings.performance_mode=true;
-            if(configurePerformanceMode)
-                configurePerformanceMode(true);
-#else
             if(configurePerformanceMode)
                 configurePerformanceMode(launch.settings.performance_mode);
-#endif
             const std::string line="Performance mode: "+std::string(launch.settings.performance_mode?"on":"off")
                 +(launch.settings.performance_mode && !configurePerformanceMode
                     ? " (only antialiasing: this build's game module has no Performance mode)" : "");
@@ -2334,14 +2326,6 @@ const bool setWindowSize=true;
             windowMemory.emplace(host.window,launch.config.path);
         // The 3D resolution the hotkeys step from, for this run.
         std::string renderResolution=launch.settings.resolution;
-#if defined(__ANDROID__)
-        // On Android default to game's original 1x ("native") rather than full window or 3x/4x.
-        if(renderResolution=="window" || renderResolution=="3x" || renderResolution=="4x") {
-            renderResolution="native";
-            launch.settings.resolution="native";
-            if(nativeSend) VISetFrameBufferScale(mscharged::RenderScale(renderResolution));
-        }
-#endif
         // Once a second after a game frame, the network numbers: the overlay's
         // LAT in network sessions and DLY and RB in network matches with
         // rollback; and in those matches at most 60 FPS (kRollbackFrameRate).
@@ -3953,6 +3937,14 @@ const bool setWindowSize=true;
                 const auto size=aurora_get_window_size();
                 const auto picture=mscharged::PictureSize(int(size.native_fb_width),int(size.native_fb_height),
                     int(aspectWidth),int(aspectHeight),fill);
+#if defined(__ANDROID__)
+                displayResolutions={"native","560p","720p","920p","1080p","window"};
+                const char* const kLabels[]={"Original (480p)","560p","720p","920p","1080p","Native"};
+                for(std::size_t n=0;n<displayResolutions.size();++n) {
+                    settings.resolutions.emplace_back(kLabels[n]);
+                    if(displayResolutions[n]==renderResolution) settings.resolution=int(n);
+                }
+#else
                 // As the launcher has them: Full, Native, 2x, 3x, 4x.
                 displayResolutions.emplace_back("window");
                 for(const auto value:mscharged::kRenderResolutions)
@@ -3962,6 +3954,7 @@ const bool setWindowSize=true;
                     settings.resolutions.emplace_back(ResolutionName(value));
                     if(value==renderResolution) settings.resolution=int(n);
                 }
+#endif
                 const auto drawn=[&](std::string_view value) {
                     return std::to_string(mscharged::RenderWidth(value,picture.width))+" \xC3\x97 "
                         +std::to_string(mscharged::RenderHeight(value,picture.height));
@@ -4130,6 +4123,12 @@ const bool setWindowSize=true;
                 if(change.value>=0 && std::size_t(change.value)<displayResolutions.size()
                    && displayResolutions[std::size_t(change.value)]!=renderResolution) {
                     renderResolution=displayResolutions[std::size_t(change.value)];
+#if defined(__ANDROID__)
+                    activeRenderResolution=renderResolution;
+                    drsSteppedDown=false;
+                    drsHeavyFrames=0;
+                    drsSmoothFrames=0;
+#endif
                     VISetFrameBufferScale(mscharged::RenderScale(renderResolution));
                     mscharged::platform::SessionLogLine("Display: 3D resolution "+renderResolution+" (Settings)");
                     launch.settings.resolution=renderResolution;
@@ -7367,16 +7366,11 @@ const bool setWindowSize=true;
 #if defined(__ANDROID__) && defined(MSCHARGED_HAS_GAME_OVERLAY)
                 mscharged::ui::android_bridge::SetMenuOpen(hostMenus && hostMenus->IsShown());
                 if(const int preset=mscharged::ui::android_bridge::TakeGraphicsPreset(); preset>=0) {
-                    const bool perf=(preset==0 || preset==2);
-                    const std::string res=(preset==3) ? "2x" : "native";
-                    if(res!=renderResolution) {
-                        renderResolution=res;
-                        if(nativeSend) VISetFrameBufferScale(mscharged::RenderScale(renderResolution));
-                        launch.settings.resolution=renderResolution;
-                    }
+                    const bool perf=(preset<=1);
                     launch.settings.performance_mode=perf;
-                    if(configurePerformanceMode) configurePerformanceMode(perf);
-                    if(preset==2) {
+                    if(configureGraphicsLevel) configureGraphicsLevel(preset);
+                    else if(configurePerformanceMode) configurePerformanceMode(perf);
+                    if(preset==3) {
                         if(launch.settings.picture!="soft") modernPicture=launch.settings.picture;
                         launch.settings.picture="soft";
                     } else {
@@ -7384,8 +7378,61 @@ const bool setWindowSize=true;
                     }
                     showPicture();
                     mscharged::platform::SessionLogLine("Display: Grafik preset "+std::to_string(preset)
-                        +" (res="+renderResolution+", perf="+(perf ? "on" : "off")
+                        +" (crowd="+(perf ? "off" : "on")
+                        +", effects="+(preset<=2 ? "off" : "on")
                         +", picture="+launch.settings.picture+")");
+                }
+                if(nativeSend && frames!=drsLastFrame) {
+                    if(!mscharged::ui::android_bridge::IsDrsEnabled()) {
+                        if(drsSteppedDown) {
+                            activeRenderResolution=renderResolution;
+                            VISetFrameBufferScale(mscharged::RenderScale(activeRenderResolution));
+                            drsSteppedDown=false;
+                        }
+                        drsHeavyFrames=0;
+                        drsSmoothFrames=0;
+                    } else if(drsLastTime!=std::chrono::steady_clock::time_point{}) {
+                        const float frameMs=std::chrono::duration<float,std::milli>(now-drsLastTime).count();
+                        if(frameMs>0.0f && frameMs<250.0f) {
+                            if(frameMs>20.5f) {
+                                ++drsHeavyFrames;
+                                drsSmoothFrames=0;
+                                if(!drsSteppedDown && drsHeavyFrames>=8 && now>=drsCooldownUntil) {
+                                    static constexpr std::array<std::string_view,6> kLadder{
+                                        "native","560p","720p","920p","1080p","window"};
+                                    int idx=-1;
+                                    for(int i=0;i<int(kLadder.size());++i)
+                                        if(kLadder[i]==renderResolution) { idx=i; break; }
+                                    if(idx>0) {
+                                        activeRenderResolution=std::string(kLadder[idx-1]);
+                                        VISetFrameBufferScale(mscharged::RenderScale(activeRenderResolution));
+                                        drsSteppedDown=true;
+                                        drsHeavyFrames=0;
+                                        drsCooldownUntil=now+std::chrono::milliseconds(2000);
+                                        mscharged::platform::SessionLogLine(
+                                            "Display: DRS down "+renderResolution+" -> "+activeRenderResolution);
+                                    }
+                                }
+                            } else if(frameMs<17.5f) {
+                                ++drsSmoothFrames;
+                                drsHeavyFrames=0;
+                                if(drsSteppedDown && drsSmoothFrames>=90 && now>=drsCooldownUntil) {
+                                    activeRenderResolution=renderResolution;
+                                    VISetFrameBufferScale(mscharged::RenderScale(activeRenderResolution));
+                                    drsSteppedDown=false;
+                                    drsSmoothFrames=0;
+                                    drsCooldownUntil=now+std::chrono::milliseconds(2000);
+                                    mscharged::platform::SessionLogLine(
+                                        "Display: DRS restore -> "+activeRenderResolution);
+                                }
+                            } else {
+                                if(drsHeavyFrames>0) --drsHeavyFrames;
+                                drsSmoothFrames=0;
+                            }
+                        }
+                    }
+                    drsLastFrame=frames;
+                    drsLastTime=now;
                 }
 #endif
                 const auto size=aurora_get_window_size();
@@ -7525,11 +7572,16 @@ const bool setWindowSize=true;
                 // Keep the GX FIFO buffer at about one frame when the processor has
                 // caught up, instead of growing it to the full-drain limit below.
                 aurora::gx::fifo::rebase_if_caught_up();
-                if(frameTiming)frameTiming->BeginFrame();
+#if defined(__ANDROID__)
+                const bool logFrameNow=frameTiming && mscharged::ui::android_bridge::IsFrameLogEnabled();
+#else
+                const bool logFrameNow=frameTiming!=nullptr;
+#endif
+                if(logFrameNow)frameTiming->BeginFrame();
                 frame(delta);
                 observeOptions(); observeBoot(); observePresence(); observeCompetitive(); observeDraft(); observeRanked(); observeNetplay(); observeOnlineMatch(); observeReplays(); AuroraGXEndDrawReceipt(); ++frames;
                 mscharged::platform::FrameFinished(); // the freeze watch (#121)
-                if(frameTiming){ if(takeStadium)frameTiming->SetArena(takeStadium()); frameTiming->EndFrame(ReadFrameTimingCounters()); }
+                if(logFrameNow){ if(takeStadium)frameTiming->SetArena(takeStadium()); frameTiming->EndFrame(ReadFrameTimingCounters()); }
                 // Nothing else drains once no host observation is due: without
                 // this the buffer grows every frame until Aurora aborts on its
                 // 4 GiB size limit. Draining waits only for the queued backlog.

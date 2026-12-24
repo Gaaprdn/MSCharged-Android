@@ -95,22 +95,26 @@ struct Settings
     // the game module skips purely decorative work (crowd, world NPCs, ambient
     // effects, bloom, heat distortion, depth of field, stadium shadow volumes);
     // the 3D render size stays as chosen.
-#if defined(__SWITCH__)
+#if defined(__SWITCH__) || defined(__ANDROID__)
     bool performance_mode = true;
 #else
     bool performance_mode = false;
 #endif
     // display.antialiasing: off, fxaa, 4x (multisampling of the game's frame),
     // 4x_fxaa or 4x_ssaa (supersampling); see kAntialiasingChoices.
-#if defined(__SWITCH__)
-    std::string antialiasing = "off"; // multisampling costs the console's GPU too much
+#if defined(__SWITCH__) || defined(__ANDROID__)
+    std::string antialiasing = "off"; // multisampling costs mobile GPUs too much
 #else
     std::string antialiasing = "4x";
 #endif
     // display.resolution: the game's 3D render size. window renders one pixel
     // per window pixel of the picture; native the Wii's 640x448; 2x-4x fixed
     // multiples of it. Viewport and projection stay the game's own.
+#if defined(__ANDROID__)
+    std::string resolution = "native";
+#else
     std::string resolution = "window";
+#endif
     int master_volume = 100;
     // [audio] <group>_volume: each group of the game's sounds (kSoundGroups
     // order), 0-100 % of the levels the game sets itself.

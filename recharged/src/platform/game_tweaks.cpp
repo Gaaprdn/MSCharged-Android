@@ -51,6 +51,7 @@ unsigned short sTrainingOptionsText[33];
 bool sSetStart;
 bool sMenusQuiet;
 bool sPerformanceMode;
+bool sSkipAmbientEffects;
 // Enforced updates (the host's src/launcher/online_gate.h): its verdict on
 // this release in OnlineGateState's numbers, and the message the main menu's
 // Online popup shows next (tweak patch 0054).
@@ -301,6 +302,18 @@ __attribute__((visibility("default"))) void charged_toggle_hud(void)
 __attribute__((visibility("default"))) void charged_configure_performance_mode(bool enabled)
 {
     sPerformanceMode = enabled;
+    sSkipAmbientEffects = enabled;
+}
+
+__attribute__((visibility("default"))) void charged_configure_graphics_level(int level)
+{
+    // 0 = Very Low: crowd OFF, ambient/NPC/post-FX OFF
+    // 1 = Low:      crowd OFF, ambient/NPC/post-FX OFF
+    // 2 = Medium:   crowd ON,  ambient/NPC/post-FX OFF
+    // 3 = Original: crowd ON,  ambient/NPC/post-FX ON (Wii original)
+    // 4 = Max:      crowd ON,  ambient/NPC/post-FX ON
+    sPerformanceMode = (level <= 1);
+    sSkipAmbientEffects = (level <= 2);
 }
 
 // Host entry (enforced updates): the state of the online check, from any
@@ -589,8 +602,10 @@ void mscharged_tweak_view_middle_span(int horizontal, int move_position, int* po
 
 bool mscharged_tweak_performance_match(void)
 {
-#if defined(__SWITCH__) || defined(__ANDROID__)
+#if defined(__SWITCH__)
     return sPerformanceMode;
+#elif defined(__ANDROID__)
+    return sSkipAmbientEffects;
 #else
     return sPerformanceMode && g_pGame != nullptr;
 #endif
