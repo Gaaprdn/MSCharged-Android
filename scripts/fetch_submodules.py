@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 REPO = Path("recharged").resolve()
@@ -24,6 +26,10 @@ DAWN_SUBS = (
     "third_party/vulkan-headers/src", "third_party/vulkan-utility-libraries/src",
 )
 RETRY_DELAYS = (10, 30, 60)
+# Sumber asli Recharged. CMake ikut mengompilasi file di tests/diagnostics,
+# jadi tests/ diambil dari commit yang sama dengan isi recharged/.
+UPSTREAM_URL = "https://github.com/previouslevelgames/recharged.git"
+UPSTREAM_COMMIT = "16f5ff41568f6d97f5b7d384be832187da3e70ab"
 
 
 def run(*cmd: str, cwd: Path | None = None) -> None:
@@ -57,6 +63,21 @@ def fetch_at_commit(target: Path, url: str, commit: str) -> None:
             print(f"[retry {attempt}] {target.relative_to(REPO)} failed, waiting...")
 
 
+def fetch_tests() -> None:
+    target = REPO / "tests"
+    if (target / "diagnostics").is_dir():
+        print("[ok] tests/ sudah ada")
+        return
+    with tempfile.TemporaryDirectory() as temp:
+        checkout = Path(temp)
+        run("git", "-C", str(checkout), "init", "-q")
+        run("git", "-C", str(checkout), "remote", "add", "origin", UPSTREAM_URL)
+        print(f"[fetch] tests/ <- {UPSTREAM_URL} @ {UPSTREAM_COMMIT[:12]}")
+        run("git", "-C", str(checkout), "fetch", "--depth", "1", "origin", UPSTREAM_COMMIT)
+        run("git", "-C", str(checkout), "checkout", "-q", "FETCH_HEAD", "--", "tests")
+        shutil.copytree(checkout / "tests", target, dirs_exist_ok=True)
+
+
 def record_pins() -> None:
     """Catat tiap library sebagai pin submodule di index git.
 
@@ -78,6 +99,7 @@ def main() -> int:
     if not PINS_FILE.is_file():
         print(f"ERROR: {PINS_FILE} not found", file=sys.stderr)
         return 1
+    fetch_tests()
     pins = json.loads(PINS_FILE.read_text())
     for rel in RUNTIME:
         if rel not in pins:
