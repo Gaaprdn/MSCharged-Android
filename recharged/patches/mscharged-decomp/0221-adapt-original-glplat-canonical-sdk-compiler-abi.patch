@@ -1,0 +1,137 @@
+From: mscharged-port native source preparation
+Subject: [PATCH] Adapt original glPlat canonical SDK compiler ABI
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+Classification: permanent host compiler/platform/data ABI adaptation.
+
+Refreshed for decomp 9046e67a: upstream replaced glPlat.cpp's local SDK
+declarations with the canonical forward headers. revolution/sc_fwd.h gets a
+native branch with the widths of the port's SC services (32-bit status and ID).
+
+It also keeps the 32-bit SCGetSimpleAddressID that 0430 shared before; the
+native sc.h now includes this header, so 0430 is retired.
+
+diff --git a/libs/RVL_SDK/include/revolution/sc_fwd.h b/libs/RVL_SDK/include/revolution/sc_fwd.h
+index bb6982b..dddea72 100644
+--- a/libs/RVL_SDK/include/revolution/sc_fwd.h
++++ b/libs/RVL_SDK/include/revolution/sc_fwd.h
+@@ -5,6 +5,19 @@
+ extern "C" {
+ #endif
+ 
++#if defined(MSCHARGED_NATIVE)
++// Native SC services keep the Wii widths: 32-bit status/ID, 8-bit settings.
++void SCInit(void);
++unsigned int SCCheckStatus(void);
++unsigned char SCGetProgressiveMode(void);
++unsigned char SCGetEuRgb60Mode(void);
++
++unsigned char SCGetAspectRatio(void);
++unsigned char SCGetLanguage(void);
++unsigned char SCGetSoundMode(void);
++unsigned int SCGetSimpleAddressID(void);
++int SCCheckPCMessageRestriction(void);
++#else
+ void SCInit(void);
+ unsigned long SCCheckStatus(void);
+ unsigned char SCGetProgressiveMode(void);
+@@ -15,6 +28,7 @@ unsigned char SCGetLanguage(void);
+ unsigned char SCGetSoundMode(void);
+ unsigned long SCGetSimpleAddressID(void);
+ int SCCheckPCMessageRestriction(void);
++#endif
+ 
+ #ifdef __cplusplus
+ }
+diff --git a/src/NL/gl/glPlat.cpp b/src/NL/gl/glPlat.cpp
+index c3c6b41..8bafce7 100644
+--- a/src/NL/gl/glPlat.cpp
++++ b/src/NL/gl/glPlat.cpp
+@@ -1,3 +1,8 @@
++#if defined(MSCHARGED_NATIVE)
++#include <dolphin/gx.h>
++#include <dolphin/vi.h>
++#include <revolution/os/OSError_fwd.h>
++#else
+ #include <revolution/gx/GXPixel.h>
+ #include <revolution/gx/GXFrameBuf.h>
+ #include <revolution/vi/vi_fwd.h>
+@@ -5,6 +10,7 @@
+ #include <revolution/os/OSError_fwd.h>
+ #include <revolution/gx/GXTransform.h>
+ #include <revolution/gx/GXInit_fwd.h>
++#endif
+ #include <revolution/os/OSCache_fwd.h>
+ #include <revolution/sc_fwd.h>
+ 
+@@ -28,7 +34,11 @@
+ #include "NL/nlMemory.h"
+ 
+ static GXRenderModeObj glPal480IntDf = {
++#if defined(MSCHARGED_NATIVE)
++    static_cast<VITVMode>(4),
++#else
+     4,
++#endif
+     640,
+     480,
+     542,
+@@ -36,7 +46,11 @@ static GXRenderModeObj glPal480IntDf = {
+     16,
+     640,
+     542,
++#if defined(MSCHARGED_NATIVE)
++    static_cast<VIXFBMode>(1),
++#else
+     1,
++#endif
+     0,
+     0,
+     { 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6 },
+@@ -84,7 +98,11 @@ void glx_ClearXFB(void* xfb)
+ {
+     for (int i = 0; i < glx_FBSize; i += 4)
+     {
++#if defined(MSCHARGED_NATIVE)
++        *(u32*)((uintptr_t)xfb + i) = glx_ClearPixel;
++#else
+         *(u32*)((u32)xfb + i) = glx_ClearPixel;
++#endif
+     }
+     DCFlushRange(xfb, glx_FBSize);
+ }
+@@ -92,7 +110,11 @@ void glx_ClearXFB(void* xfb)
+ static void glx_InitGX()
+ {
+     gxInit();
++#if defined(MSCHARGED_NATIVE)
++    GXSetMisc(static_cast<GXMiscToken>(1), 8);
++#else
+     GXSetMisc(GX_MT_XF_FLUSH, 8);
++#endif
+     GXRenderModeObj& mode = glx_rmode;
+     GXSetViewport(0.0f, 0.0f, (f32)mode.fbWidth, (f32)mode.efbHeight, 0.0f, 1.0f);
+     GXSetScissor(0, 0, mode.fbWidth, mode.efbHeight);
+@@ -241,7 +263,11 @@ bool glplatStartup(gl_ScreenInfo* screenInfo)
+         return false;
+     }
+     glx_FIFO = GXInit(glx_FIFOMem, glx_FIFOSize);
++#if defined(MSCHARGED_NATIVE)
++    GXInitFifoLimits(static_cast<GXFifoObj*>(glx_FIFO), glx_FIFOSize - 0x10000, glx_FIFOSize - 0x40000);
++#else
+     GXInitFifoLimits(glx_FIFO, glx_FIFOSize - 0x10000, glx_FIFOSize - 0x40000);
++#endif
+ 
+     fbSize = ((glx_rmode.fbWidth + 15) & 0xFFF0) * glx_rmode.xfbHeight * 2;
+     if (fbSize < 0x9F600)
+@@ -262,7 +288,11 @@ bool glplatStartup(gl_ScreenInfo* screenInfo)
+     glxSwapSetBlack(true);
+     VIFlush();
+     VIWaitForRetrace();
++#if defined(MSCHARGED_NATIVE)
++    if ((glx_rmode.viTVmode & 1) != 0)
++#else
+     if ((glx_rmode.tvInfo & 1) != 0)
++#endif
+     {
+         VIWaitForRetrace();
+     }

@@ -1,0 +1,668 @@
+Subject: [PATCH] restore original frontend flow and native serialized data ABI
+
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+
+Restore reconstructed frontend methods and inline game decisions verbatim.
+Adapt only raw Wii FEN data to the native pointer/record ABI beneath the original
+FEScene allocation, relocation, resource queue and scene-creation requests.
+Retain native animation vtables, original arena backing/free endpoints, full-width
+Bundle callback contexts and all authored playmode bits with their original switch.
+Historical standalone helper files remain available to diagnostics only.
+
+Refreshed for decomp 9046e67a: the frontend sources whose share edits this
+patch undid keep their upstream text throughout, so it no longer touches them.
+
+diff --git a/include/Game/FE/feResourceManager.h b/include/Game/FE/feResourceManager.h
+index f411239..1badd2b 100644
+--- a/include/Game/FE/feResourceManager.h
++++ b/include/Game/FE/feResourceManager.h
+@@ -87,7 +87,7 @@ public:
+     FEMiniBundle* LoadMiniBundle(const char* szBundleFileName);
+     bool UnloadMiniBundle(FEMiniBundle* miniBundle);
+ 
+-    static void TextureResourceLoadComplete(void* buffer, unsigned long uReadSize, unsigned long uParam);
++    static void TextureResourceLoadComplete(void* buffer, unsigned long uReadSize, BundleAsyncParam uParam);
+ 
+ private:
+     ResourceResult IssueResourceLoadRequest(PendingResourceLoad pendingResource);
+@@ -97,9 +97,9 @@ private:
+     FEResourceHandle* FindExistingResourceInResourceList(FEResourceHandle* pFEResourceHandle);
+     void RemoveResourceFromResourceList(FEResourceHandle* pFEResourceHandle);
+     void AddResourceToResourceList(FEResourceHandle* pFEResourceHandle);
+-    static void PermanentBundleOpenComplete(void* buffer, unsigned long uReadSize, unsigned long uParam);
++    static void PermanentBundleOpenComplete(void* buffer, unsigned long uReadSize, BundleAsyncParam uParam);
+     static int LoadNextPermanentTexture(PermanentBundleLoadState* state);
+-    static void PermanentTextureLoadComplete(void* buffer, unsigned long uReadSize, unsigned long uParam);
++    static void PermanentTextureLoadComplete(void* buffer, unsigned long uReadSize, BundleAsyncParam uParam);
+ 
+ public:
+     /* 0x1D */ char m_szPermanentBundleFileName[32];
+diff --git a/include/Game/FE/feScene.h b/include/Game/FE/feScene.h
+index 769e306..09f5619 100644
+--- a/include/Game/FE/feScene.h
++++ b/include/Game/FE/feScene.h
+@@ -6,6 +6,13 @@
+ #include "NL/nlMath.h"
+ #include "types.h"
+ 
++#if defined(MSCHARGED_NATIVE)
++#include <cstdint>
++using FEPointerWord = std::uintptr_t;
++#else
++using FEPointerWord = unsigned long;
++#endif
++
+ class FEPackage;
+ class MemoryAllocator;
+ struct FE_FILE_HEADER;
+@@ -40,7 +47,7 @@ public:
+     /* 0x08 */ nlMatrix4 m_matView;
+     /* 0x48 */ unsigned long m_uRenderView;
+     /* 0x4C */ FE_FILE_HEADER* m_pFileHeader;
+-    /* 0x50 */ unsigned long* m_pPointerTable;
++    /* 0x50 */ FEPointerWord* m_pPointerTable;
+     /* 0x54 */ FESceneResource m_feSceneResourceHandle;
+     /* 0x74 */ int mState;
+     /* 0x78 */ FEResourceHandle* m_pResourceHandles;
+diff --git a/include/Game/FE/tlSlide.h b/include/Game/FE/tlSlide.h
+index e78662d..ea49cd9 100644
+--- a/include/Game/FE/tlSlide.h
++++ b/include/Game/FE/tlSlide.h
+@@ -7,6 +7,9 @@
+ #include "Game/FE/tlInstance.h"
+ 
+ enum eTimeLinePlayMode
++#if defined(MSCHARGED_NATIVE)
++    : u32
++#endif
+ {
+     TLPM_STOP_AT_END = 0,
+     TLPM_LOOPING = 1,
+diff --git a/src/Game/FE/BaseGameSceneManager.cpp b/src/Game/FE/BaseGameSceneManager.cpp
+index 721e139..4551312 100644
+--- a/src/Game/FE/BaseGameSceneManager.cpp
++++ b/src/Game/FE/BaseGameSceneManager.cpp
+@@ -172,7 +172,113 @@ GLResourcePool* GetFEResourcePool()
+ #endif
+ 
+ SceneEntry SceneEntryTable[] = {
+-#include "Game/FE/FrontendSceneEntries.inc"
++    { SCENE_TITLE, "art/fe/sms2_start.fen" },
++    { SCENE_MAIN_MENU, "art/fe/main_menu_v3.fen" },
++    { SCENE_CHOOSE_CAPTAINS_DOMINATION, "art/fe/choose_captains_domination.fen" },
++    { SCENE_CHOOSE_SIDEKICKS_DOMINATION, "art/fe/choose_sidekicks_domination.fen" },
++    { (SceneList)4, "art/fe/domination_choose_sides.fen" },
++    { (SceneList)5, "art/fe/choose_stadiums_domination.fen" },
++    { SCENE_CHOOSE_CAPTAINS_STRIKER_CUP, "art/fe/choose_captains_domination.fen" },
++    { SCENE_CHOOSE_SIDEKICKS_STRIKER_CUP, "art/fe/choose_sidekicks_domination.fen" },
++    { (SceneList)8, "art/fe/domination_choose_sides.fen" },
++    { (SceneList)9, "art/fe/cup_cheater.fen" },
++    { SCENE_POPUP_MENU, "art/fe/popup_menu.fen" },
++    { (SceneList)11, "art/fe/spoils_menu_v2.fen" },
++    { (SceneList)12, "art/fe/custom_tournament_options_v2.fen" },
++    { (SceneList)13, "art/fe/options_main_menu.fen" },
++    { (SceneList)14, "art/fe/options_audio_options.fen" },
++    { (SceneList)15, "art/fe/options_visual_options.fen" },
++    { (SceneList)16, "art/fe/englegal.fen" },
++    { SCENE_SUPER_LOADING, "art/fe/loadingscreen.fen" },
++    { SCENE_BOOT_LOADING, "art/fe/boot_loading.fen" },
++    { SCENE_BOOT_LOADING_JPN, "art/fe/boot_loading_jpn.fen" },
++    { (SceneList)20, "art/fe/movieplayer.fen" },
++    { (SceneList)21, "art/fe/movieplayer.fen" },
++    { SCENE_INTRO_MOVIE, "art/fe/movieplayer.fen" },
++    { (SceneList)23, "art/fe/credits.fen" },
++    { (SceneList)24, "art/fe/sms2_network_start.fen" },
++    { SCENE_ASYNC_LOADING, "art/fe/asyncloading.fen" },
++    { SCENE_WIDESCREEN_LOADING, "art/fe/WIDESCREEN_LOADING_SCREEN.fen" },
++    { SCENE_GAMEPLAY_OPTIONS, "art/fe/options.fen" },
++    { SCENE_OPTIONS_CHEATS_LIST, "art/fe/options_cheats_list.fen" },
++    { (SceneList)29, "art/fe/fe_overlay.fen" },
++    { (SceneList)30, "art/fe/wiicursor.fen" },
++    { (SceneList)31, "art/fe/roadtostrikerscup_hub.fen" },
++    { (SceneList)32, "art/fe/cup_schedule.fen" },
++    { (SceneList)33, STRIKER_TIMES_SCENE_FILE },
++    { (SceneList)34, "art/fe/cup_knockout.fen" },
++    { (SceneList)35, "art/fe/cup_final_rounds.fen" },
++    { (SceneList)36, "art/fe/striker_cup_standings.fen" },
++    { (SceneList)37, "art/fe/striker_cup_awards_golden_boot.fen" },
++    { (SceneList)38, "art/fe/striker_cup_awards_brick_wall.fen" },
++    { (SceneList)39, STRIKER_TIMES_SCENE_FILE },
++    { SCENE_ONLINE_MENU, "art/fe/online_menu.fen" },
++    { (SceneList)41, "art/fe/online_ranked_menu.fen" },
++    { (SceneList)42, "art/fe/online_unranked_menu.fen" },
++    { SCENE_ONLINE_GUEST_CONTROLLER_SELECT, "art/fe/online_active_controllers.fen" },
++    { (SceneList)44, "art/fe/online_invite_players.fen" },
++    { SCENE_ONLINE_INVITE_PREVIEW, "art/fe/online_preview.fen" },
++    { SCENE_ONLINE_RANKING, "art/fe/leaderboard_rankings.fen" },
++    { (SceneList)47, "art/fe/online_friends_list.fen" },
++    { SCENE_ONLINE_FRIEND_CODE_ENTRY, "art/fe/online_friends_code_enter.fen" },
++    { (SceneList)49, "art/fe/online_draft_screen.fen" },
++    { (SceneList)50, "art/fe/online_draft_screen.fen" },
++    { SCENE_ONLINE_LOGIN, "art/fe/online_login.fen" },
++    { SCENE_ONLINE_INVITE_RESPONSE, "art/fe/online_invitation.fen" },
++    { SCENE_ONLINE_INVITE_STATUS, "art/fe/online_login.fen" },
++    { SCENE_ONLINE_MII_SELECT, "art/fe/online_mii_select.fen" },
++    { SCENE_ONLINE_MII_SELECT_OVERLAY, "art/fe/online_mii_select_overlay.fen" },
++    { (SceneList)56, "art/fe/online_friends_choose_sides.fen" },
++    { (SceneList)57, "art/fe/online_connection_quality.fen" },
++    { (SceneList)58, "art/fe/hof_profile.fen" },
++    { (SceneList)59, "art/fe/hof_game_summary.fen" },
++    { (SceneList)60, "art/fe/hof_game_summary.fen" },
++    { (SceneList)61, "art/fe/hof_game_summary.fen" },
++    { (SceneList)62, "art/fe/hof_fire_cup.fen" },
++    { (SceneList)63, "art/fe/hof_striker_cup.fen" },
++    { (SceneList)64, "art/fe/hof_crystal_cup.fen" },
++    { (SceneList)65, "art/fe/hof_player_cards.fen" },
++    { (SceneList)66, "art/fe/hof_cup_history.fen" },
++    { (SceneList)67, "art/fe/hof_award_history.fen" },
++    { (SceneList)68, "art/fe/hof_award_history.fen" },
++    { (SceneList)69, "art/fe/hof_cup_history.fen" },
++    { (SceneList)70, "art/fe/hof_award_history.fen" },
++    { (SceneList)71, "art/fe/hof_award_history.fen" },
++    { (SceneList)72, "art/fe/hof_cup_history.fen" },
++    { (SceneList)73, "art/fe/hof_award_history.fen" },
++    { (SceneList)74, "art/fe/hof_award_history.fen" },
++    { (SceneList)75, "art/fe/striker_challenge_hub.fen" },
++    { (SceneList)76, "art/fe/striker_challenge_hub.fen" },
++    { (SceneList)77, STRIKER_TIMES_SCENE_FILE },
++    { (SceneList)78, "art/fe/domination_choose_sides.fen" },
++    { (SceneList)79, "art/fe/e3howtoholdcontroller.fen" },
++    { (SceneList)80, "art/fe/pausemenu_v3.fen" },
++    { (SceneList)81, "art/fe/ingame_choose_sides.fen" },
++    { (SceneList)82, "art/fe/options_audio_options.fen" },
++    { (SceneList)83, "art/fe/options_visual_options.fen" },
++    { (SceneList)84, "art/fe/pausemenu101_v3.fen" },
++    { (SceneList)85, "art/fe/lesson.fen" },
++    { (SceneList)86, "art/fe/strikers_101_lessons_v3.fen" },
++    { (SceneList)87, "art/fe/lessonmovieplayer.fen" },
++    { (SceneList)88, 0 },
++    { OVERLAY_HUD, "art/fe/hud_2.fen" },
++    { (SceneList)90, "art/fe/ingame_text.fen" },
++    { (SceneList)91, STRIKER_TIMES_SCENE_FILE },
++    { (SceneList)92, STRIKER_TIMES_SCENE_FILE },
++    { (SceneList)93, "art/fe/online_ranking.fen" },
++    { (SceneList)94, STRIKER_TIMES_SCENE_FILE },
++    { (SceneList)95, "art/fe/goal_overlay.fen" },
++    { (SceneList)96, "art/fe/demo_overlay.fen" },
++    { (SceneList)97, "art/fe/igticker.fen" },
++    { (SceneList)98, "art/fe/x2_sts.fen" },
++    { (SceneList)99, "art/fe/loading_screen.fen" },
++    { (SceneList)100, "art/fe/megastrike_metre.fen" },
++    { (SceneList)101, "art/fe/pip.fen" },
++    { (SceneList)102, "art/fe/SUPER_ABILITY_PRESENTATION.fen" },
++    { (SceneList)103, "art/fe/challenge_preview.fen" },
++    { (SceneList)104, "art/fe/controller_config.fen" },
++    { (SceneList)105, "art/fe/defensive_play.fen" },
++    { (SceneList)106, 0 },
+ };
+ 
+ #undef STRIKER_TIMES_SCENE_FILE
+diff --git a/src/Game/FE/feRender.cpp b/src/Game/FE/feRender.cpp
+index bf8f509..8c612da 100644
+--- a/src/Game/FE/feRender.cpp
++++ b/src/Game/FE/feRender.cpp
+@@ -1,7 +1,4 @@
+ #include "Game/FE/feRender.h"
+-#include "Game/FE/FrontendImageSteps.h"
+-#include "Game/FE/FrontendImageState.h"
+-#include "Game/FE/FrontendLayoutSteps.h"
+ 
+ #include "Game/SharedStaticStorage.h"
+ #include "Game/FE/fePackage.h"
+@@ -21,6 +18,12 @@
+ #include "NL/platvmath.h"
+ 
+ static nlFloatColour s_currentAssetColour;
++static const nlVector3 s_quadPositions[4] = {
++    { -50.0f, 50.0f, 0.0f },
++    { -50.0f, -50.0f, 0.0f },
++    { 50.0f, -50.0f, 0.0f },
++    { 50.0f, 50.0f, 0.0f },
++};
+ FEScene* FERender::m_pRenderScene;
+ 
+ RenderImageCallback g_pfnRenderImage;
+@@ -41,7 +44,69 @@ void FERender::Initialize()
+ 
+ void FERender::PushTransformMatrix(const TLInstance* instance, const nlMatrix4& parentMatrix, nlMatrix4& combinedMatrix)
+ {
+-    FrontendPushTransform(instance, parentMatrix, combinedMatrix);
++    const feVector3& tlPosition = instance->GetPosition();
++    const feVector3& tlPivot = instance->GetPivot();
++    const feVector3& tlRotation = instance->GetRotation();
++    const feVector3& tlScale = instance->GetScale();
++    unsigned long flags = 0;
++
++    if (tlPosition.f.x == 0.0f && tlPosition.f.y == 0.0f && tlPosition.f.z == 0.0f)
++    {
++        flags |= 2;
++    }
++    if (tlPivot.f.x == 0.0f && tlPivot.f.y == 0.0f && tlPivot.f.z == 0.0f)
++    {
++        flags |= 1;
++    }
++    if (tlRotation.f.x == 0.0f && tlRotation.f.y == 0.0f && tlRotation.f.z == 0.0f)
++    {
++        flags |= 4;
++    }
++    if (tlScale.f.x == 1.0f && tlScale.f.y == 1.0f && tlScale.f.z == 1.0f)
++    {
++        flags |= 8;
++    }
++
++    if ((flags & 0xF) == 0xF)
++    {
++        combinedMatrix = parentMatrix;
++        return;
++    }
++
++    nlMatrix4 scalePivotMatrix;
++    nlMatrix4 localMatrix;
++    if ((flags & 1) == 0 || (flags & 8) == 0)
++    {
++        nlMatrix4 scaleMatrix;
++        nlMatrix4 pivotMatrix;
++        nlMakeScaleMatrix(scaleMatrix, tlScale.f.x, tlScale.f.y, tlScale.f.z);
++        nlMakeTranslationMatrix(pivotMatrix, -tlPivot.f.x, -tlPivot.f.y, -tlPivot.f.z);
++        nlMultMatrices(scalePivotMatrix, pivotMatrix, scaleMatrix);
++    }
++    else
++    {
++        scalePivotMatrix.SetIdentity();
++    }
++
++    if ((flags & 4) == 0)
++    {
++        nlMatrix4 rotationMatrix;
++        nlMakeRotationMatrixEulerAngles(rotationMatrix, tlRotation.f.x, tlRotation.f.y, tlRotation.f.z);
++        nlMultMatrices(localMatrix, scalePivotMatrix, rotationMatrix);
++    }
++    else
++    {
++        localMatrix = scalePivotMatrix;
++    }
++
++    if ((flags & 2) == 0)
++    {
++        localMatrix.m41 += tlPosition.f.x;
++        localMatrix.m42 += tlPosition.f.y;
++        localMatrix.m43 += tlPosition.f.z;
++    }
++    localMatrix.m43 *= -1.0f;
++    nlMultMatrices(combinedMatrix, localMatrix, parentMatrix);
+ }
+ 
+ void FERender::RenderSlide(const TLSlide* slide, const nlMatrix4& matrix)
+@@ -191,17 +256,32 @@ unsigned char FERender::RenderImageInstance(const TLImageInstance* pTLImageInsta
+     }
+ 
+     unsigned long textureHandle = pTexRes->GetTextureHandle();
+-    nlVector2 uv[4];
+-    FrontendImageUV(pTLImageInstance, pTexRes->m_uWidth, pTexRes->m_uHeight, uv);
+-    FrontendImageRasterState(textureHandle != grabTex && textureHandle != movieTex, pTLImageInstance->m_uAlphaBlendMode);
++    float halfPixelU = 0.5f / (float)(s32)pTexRes->m_uWidth;
++    float halfPixelV = 0.5f / (float)(s32)pTexRes->m_uHeight;
++    float left = pTLImageInstance->GetUVX();
++    float uvY = pTLImageInstance->GetUVY();
++    float uvH = pTLImageInstance->GetUVHeight();
++    float bottom = 1.0f - (uvH + uvY);
++    float right = left + pTLImageInstance->GetUVWidth();
++    float top = 1.0f - pTLImageInstance->GetUVY();
++
++    glSetDefaultState(false);
++    glSetRasterState(GLS_Culling, 0);
++    if (textureHandle != grabTex && textureHandle != movieTex)
++    {
++        glSetRasterState(GLS_AlphaBlend, pTLImageInstance->m_uAlphaBlendMode);
++        glSetRasterState(GLS_AlphaTest, 1);
++        glSetRasterState(GLS_AlphaTestRef, 0);
++    }
++    glSetCurrentRasterState(glHandleizeRasterState());
+ 
+     nlMatrix4 matTM = matrix;
+     const nlMatrix4& view = m_pRenderScene->m_matView;
+     matTM.m41 += view.m41;
+     matTM.m42 += view.m42;
+     matTM.m43 += view.m43;
+-    glMatrixHandle matrixHandle = glAllocMatrix();
+-    if (matrixHandle != GL_INVALID_MATRIX)
++    unsigned long matrixHandle = glAllocMatrix();
++    if (matrixHandle != 0xFFFFFFFF)
+     {
+         glSetMatrix(matrixHandle, matTM);
+     }
+@@ -209,8 +289,18 @@ unsigned char FERender::RenderImageInstance(const TLImageInstance* pTLImageInsta
+ 
+     if (textureHandle == movieTex && g_pfnRenderImage != 0)
+     {
++        nlVector2 uv[4];
+         nlVector2 pos[4];
+-        const nlVector3* pSrc = FrontendImageQuadPositions;
++        uv[0].x = left + halfPixelU;
++        uv[0].y = bottom + halfPixelV;
++        uv[1].x = left + halfPixelU;
++        uv[1].y = top - halfPixelV;
++        uv[2].x = right - halfPixelU;
++        uv[2].y = top - halfPixelV;
++        uv[3].x = right - halfPixelU;
++        uv[3].y = bottom + halfPixelV;
++
++        const nlVector3* pSrc = s_quadPositions;
+         nlVector2* pDst = pos;
+         unsigned int count = 4;
+         while (count--)
+@@ -225,14 +315,18 @@ unsigned char FERender::RenderImageInstance(const TLImageInstance* pTLImageInsta
+     {
+         glSetCurrentTexture(textureHandle, GLTT_Diffuse);
+         glQuad3 quad;
+-        quad.m_pos[0] = FrontendImageQuadPositions[0];
+-        quad.m_pos[1] = FrontendImageQuadPositions[1];
+-        quad.m_pos[2] = FrontendImageQuadPositions[2];
+-        quad.m_pos[3] = FrontendImageQuadPositions[3];
+-        quad.m_uv[0] = uv[0];
+-        quad.m_uv[1] = uv[1];
+-        quad.m_uv[2] = uv[2];
+-        quad.m_uv[3] = uv[3];
++        quad.m_pos[0] = s_quadPositions[0];
++        quad.m_pos[1] = s_quadPositions[1];
++        quad.m_pos[2] = s_quadPositions[2];
++        quad.m_pos[3] = s_quadPositions[3];
++        quad.m_uv[0].x = left + halfPixelU;
++        quad.m_uv[0].y = bottom + halfPixelV;
++        quad.m_uv[1].x = left + halfPixelU;
++        quad.m_uv[1].y = top - halfPixelV;
++        quad.m_uv[2].x = right - halfPixelU;
++        quad.m_uv[2].y = top - halfPixelV;
++        quad.m_uv[3].x = right - halfPixelU;
++        quad.m_uv[3].y = bottom + halfPixelV;
+         quad.SetColour(colour);
+         glAttachQuad3((eGLView)m_pRenderScene->m_uRenderView, 0, 1, &quad);
+     }
+diff --git a/src/Game/FE/feResourceManager.cpp b/src/Game/FE/feResourceManager.cpp
+index d89fe87..4f88f74 100644
+--- a/src/Game/FE/feResourceManager.cpp
++++ b/src/Game/FE/feResourceManager.cpp
+@@ -1,8 +1,5 @@
+ #include "NL/nlDLListContainer.inl"
+ #include "Game/FE/feResourceManager.h"
+-#if defined(MSCHARGED_NATIVE)
+-#include "Game/FE/FrontendResourceSteps.h"
+-#endif
+ 
+ #include <stddef.h>
+ 
+@@ -101,7 +98,7 @@ FEResourceHandle* FEResourceManager::FindExistingResourceInResourceList(FEResour
+     return *pPreExistingResourceHandle;
+ }
+ 
+-void FEResourceManager::PermanentBundleOpenComplete(void*, unsigned long, unsigned long uParam)
++void FEResourceManager::PermanentBundleOpenComplete(void*, unsigned long, BundleAsyncParam uParam)
+ {
+     LoadNextPermanentTexture((PermanentBundleLoadState*)uParam);
+ }
+@@ -129,7 +126,7 @@ int FEResourceManager::LoadNextPermanentTexture(PermanentBundleLoadState* state)
+         state->uFileHashID = fileDirectoryEntry.m_hash;
+         unsigned char* buffer = (unsigned char*)nlMalloc(fileDirectoryEntry.m_length, 0x20, true);
+         unsigned long fileIndex = state->uFileIndex++;
+-        state->pBundle->ReadFileAsyncByIndex(fileIndex, buffer, fileDirectoryEntry.m_length, PermanentTextureLoadComplete, (unsigned long)state);
++        state->pBundle->ReadFileAsyncByIndex(fileIndex, buffer, fileDirectoryEntry.m_length, PermanentTextureLoadComplete, (BundleAsyncParam)state);
+         return true;
+     }
+ 
+@@ -145,13 +142,13 @@ int FEResourceManager::LoadNextPermanentTexture(PermanentBundleLoadState* state)
+     return false;
+ }
+ 
+-void FEResourceManager::PermanentTextureLoadComplete(void* buffer, unsigned long uReadSize, unsigned long uParam)
++void FEResourceManager::PermanentTextureLoadComplete(void* buffer, unsigned long uReadSize, BundleAsyncParam uParam)
+ {
+     PermanentBundleLoadState* state = (PermanentBundleLoadState*)uParam;
+     FETextureResource* pTextureResource = new (8, false) FETextureResource();
+     pTextureResource->m_hashID = state->uFileHashID;
+     s_pResourceLoadBuffer = (unsigned char*)buffer;
+-    TextureResourceLoadComplete(NULL, uReadSize, (unsigned long)pTextureResource);
++    TextureResourceLoadComplete(NULL, uReadSize, (BundleAsyncParam)pTextureResource);
+     LoadNextPermanentTexture(state);
+ }
+ 
+@@ -228,7 +225,7 @@ void FEResourceManager::LoadPermanentResourceBundle(const char* szBundleFileName
+     s_permanentBundleLoadState.bComplete = false;
+     s_permanentBundleLoadState.callback = callback;
+     s_permanentBundleLoadState.pBundle = s_pPermanentBundle;
+-    s_pPermanentBundle->OpenAsync(szBundleFileName, PermanentBundleOpenComplete, (unsigned long)&s_permanentBundleLoadState, false);
++    s_pPermanentBundle->OpenAsync(szBundleFileName, PermanentBundleOpenComplete, (BundleAsyncParam)&s_permanentBundleLoadState, false);
+ }
+ 
+ void FEResourceManager::LoadPermanentTextures()
+@@ -264,7 +261,7 @@ void FEResourceManager::LoadPermanentTextures()
+ 
+                 s_pResourceLoadBuffer = (unsigned char*)nlMalloc(uFileLength, 0x20, true);
+                 s_pPermanentBundle->ReadFileByIndex(i, s_pResourceLoadBuffer, uFileLength);
+-                TextureResourceLoadComplete(NULL, uFileLength, (unsigned long)pTextureResource);
++                TextureResourceLoadComplete(NULL, uFileLength, (BundleAsyncParam)pTextureResource);
+                 delete[] s_pResourceLoadBuffer;
+                 s_pResourceLoadBuffer = 0;
+                 pTextureResource->m_bValid = true;
+@@ -393,7 +390,7 @@ ResourceResult FEResourceManager::IssueFontLoadRequest(FEFontResource* pFeFontRe
+     return FERR_AlreadyLoaded;
+ }
+ 
+-void FEResourceManager::TextureResourceLoadComplete(void*, unsigned long uReadSize, unsigned long uParam)
++void FEResourceManager::TextureResourceLoadComplete(void*, unsigned long uReadSize, BundleAsyncParam uParam)
+ {
+     FETextureResource* pHandle = (FETextureResource*)uParam;
+     GLResourcePool* resourcePool = s_pResourcePool;
+@@ -434,7 +431,7 @@ ResourceResult FEResourceManager::IssueTextureLoadRequest(FETextureResource* pFe
+             pResourceLoadBuffer,
+             fileDirectoryEntry.m_length,
+             FEResourceManager::TextureResourceLoadComplete,
+-            (unsigned long)pFeTextureResource);
++            (BundleAsyncParam)pFeTextureResource);
+         if (pAllocator != 0)
+         {
+             PopAllocator();
+@@ -445,17 +442,6 @@ ResourceResult FEResourceManager::IssueTextureLoadRequest(FETextureResource* pFe
+ 
+ ResourceResult FEResourceManager::IssueSceneContextSwitch(FESceneResource* pFeSceneResource)
+ {
+-#if defined(MSCHARGED_NATIVE)
+-    struct ContextServices
+-    {
+-        FESceneResource*& CurrentContext() { return s_pCurrentFESceneResourceContext; }
+-        FESceneResource* PermanentContext() { return s_pPermanentBundleSceneResource; }
+-        void CompleteContext(FESceneResource* context) { FrontendCompleteResourceContext(context); }
+-        unsigned long MarkResource(FESceneResource*) { return s_pResourcePool->MarkResource(); }
+-    } services;
+-    FrontendIssueResourceContext(services, pFeSceneResource);
+-    return FERR_WaitingForResource;
+-#else
+     if (s_pCurrentFESceneResourceContext != 0
+         && s_pCurrentFESceneResourceContext != pFeSceneResource
+         && s_pPermanentBundleSceneResource != s_pCurrentFESceneResourceContext)
+@@ -468,7 +454,6 @@ ResourceResult FEResourceManager::IssueSceneContextSwitch(FESceneResource* pFeSc
+     pFeSceneResource->m_bValid = true;
+     s_pCurrentFESceneResourceContext = pFeSceneResource;
+     return FERR_WaitingForResource;
+-#endif
+ }
+ 
+ ResourceResult FEResourceManager::IssueResourceLoadRequest(PendingResourceLoad pendingResource)
+@@ -496,23 +481,6 @@ ResourceResult FEResourceManager::IssueResourceLoadRequest(PendingResourceLoad p
+ 
+ void FEResourceManager::Update(float dt)
+ {
+-#if defined(MSCHARGED_NATIVE)
+-    struct QueueServices
+-    {
+-        FEResourceManager& manager;
+-        FEResourceHandle*& CurrentResource() { return s_pCurrentResourceBeingLoaded; }
+-        FESceneResource*& CurrentContext() { return s_pCurrentFESceneResourceContext; }
+-        bool Empty() const { return s_pendingResourceQueue.m_Head == 0; }
+-        void RemoveFirst() { s_pendingResourceQueue.RemoveStart(0); }
+-        void CompleteContext(FESceneResource* context) { FrontendCompleteResourceContext(context); }
+-        bool IssueFirstAlreadyLoaded()
+-        {
+-            return manager.IssueResourceLoadRequest(s_pendingResourceQueue.Begin().m_Curr->entry)
+-                == FERR_AlreadyLoaded;
+-        }
+-    } services = {*this};
+-    FrontendResourceQueueUpdate(services);
+-#else
+     ResourceResult result;
+     bool bQueueNextResource = true;
+     while (bQueueNextResource)
+@@ -542,7 +510,6 @@ void FEResourceManager::Update(float dt)
+         result = IssueResourceLoadRequest(s_pendingResourceQueue.Begin().m_Curr->entry);
+         bQueueNextResource = result == FERR_AlreadyLoaded;
+     }
+-#endif
+ }
+ 
+ GLResourcePool* FEResourceManager::GetResourcePool()
+diff --git a/src/Game/FE/feScene.cpp b/src/Game/FE/feScene.cpp
+index c83d056..2a5eaf7 100644
+--- a/src/Game/FE/feScene.cpp
++++ b/src/Game/FE/feScene.cpp
+@@ -1,8 +1,5 @@
+ #include "NL/nlDLListContainer.inl"
+ #include "Game/FE/feScene.h"
+-#if defined(MSCHARGED_NATIVE)
+-#include "Game/FE/FrontendResourceSteps.h"
+-#endif
+ 
+ #include "Game/FE/fePackage.h"
+ #include "Game/FE/feSceneManager.h"
+@@ -13,6 +10,9 @@
+ #include "NL/nlRing.h"
+ 
+ #include <string.h>
++#if defined(MSCHARGED_NATIVE)
++#include "platform/frontend_package.h"
++#endif
+ 
+ struct FE_FILE_HEADER
+ {
+@@ -66,16 +66,16 @@ static inline void PopAllocator()
+     CurrentAllocator = AllocatorStack[AllocatorStackDepth - 1];
+ }
+ 
+-static inline void RelocatePointer(unsigned long* pPointer, void* pData)
++static inline void RelocatePointer(FEPointerWord* pPointer, void* pData)
+ {
+-    unsigned long value = *pPointer;
++    FEPointerWord value = *pPointer;
+     if (value == 0xFFFFFFFF)
+     {
+         value = 0;
+     }
+     else
+     {
+-        value += (unsigned long)pData;
++        value += (FEPointerWord)pData;
+     }
+     *pPointer = value;
+ }
+@@ -102,11 +102,19 @@ FEScene::FEScene()
+ 
+ FEScene::~FEScene()
+ {
++#if defined(MSCHARGED_NATIVE)
++    nlFree(m_pFileHeader);
++#else
+     ::operator delete(m_pFileHeader);
++#endif
+ 
+     if (m_pFEPackage != 0)
+     {
++#if defined(MSCHARGED_NATIVE)
++        nlFree(m_pFEPackage);
++#else
+         ::operator delete[](m_pFEPackage);
++#endif
+         m_pFEPackage = 0;
+         m_uHashID = 0;
+     }
+@@ -122,7 +130,11 @@ void FEScene::LoadPackageCallback(void* pData, unsigned long uSize, void* pUserD
+ {
+     FEScene* pFEScene = (FEScene*)pUserData;
+     pFEScene->LoadPackage(pData, uSize);
++#if defined(MSCHARGED_NATIVE)
++    nlFree(pData);
++#else
+     ::operator delete[](pData);
++#endif
+ }
+ 
+ inline void FEScene::LoadPackageResources(FEPackage* pFEPackage)
+@@ -140,12 +152,17 @@ inline void FEScene::LoadPackageResources(FEPackage* pFEPackage)
+         pFEPackage->m_pResourceList, &cb, &QueueResourceLoadCallback::Callback);
+ }
+ 
+-void FEScene::LoadPackage(void* pData, unsigned long)
++void FEScene::LoadPackage(void* pData, unsigned long uSize)
+ {
++#if defined(MSCHARGED_NATIVE)
++    auto nativePackage = mscharged::platform::PrepareFrontendPackage(pData, uSize);
++    pData = nativePackage.Data();
++#endif
++
+     unsigned char* pFileData;
+-    unsigned long* pCurrentPointer;
+-    unsigned long* pLastPointer;
+-    unsigned long* pPointer;
++    FEPointerWord* pCurrentPointer;
++    FEPointerWord* pLastPointer;
++    FEPointerWord* pPointer;
+     void* pPackageData;
+ 
+     if (m_pAllocator != 0)
+@@ -159,34 +176,31 @@ void FEScene::LoadPackage(void* pData, unsigned long)
+     pFileData = (unsigned char*)pData + sizeof(FE_FILE_HEADER);
+     memcpy(m_pFEPackage, pFileData, m_pFileHeader->DataLength);
+ 
+-    m_pPointerTable = (unsigned long*)nlMalloc(m_pFileHeader->PointerTableLength, 0x20, true);
++    m_pPointerTable = (FEPointerWord*)nlMalloc(m_pFileHeader->PointerTableLength, 0x20, true);
+     memcpy(
+         m_pPointerTable,
+         pFileData + m_pFileHeader->DataLength,
+         m_pFileHeader->PointerTableLength);
+ 
+     pCurrentPointer = m_pPointerTable;
+-    pLastPointer = (unsigned long*)((unsigned char*)pCurrentPointer + (m_pFileHeader->PointerTableLength & ~3));
++    pLastPointer = (FEPointerWord*)((unsigned char*)pCurrentPointer + (m_pFileHeader->PointerTableLength & ~3));
+     pPackageData = m_pFEPackage;
+     for (; pCurrentPointer < pLastPointer; ++pCurrentPointer)
+     {
+-        pPointer = (unsigned long*)((unsigned char*)pPackageData + *pCurrentPointer);
++        pPointer = (FEPointerWord*)((unsigned char*)pPackageData + *pCurrentPointer);
+         RelocatePointer(pPointer, pPackageData);
+     }
+ 
+     nlFree(m_pPointerTable);
+     m_pPointerTable = 0;
+ #if defined(MSCHARGED_NATIVE)
+-    FrontendScenePackageResources(*this,
+-        [this] { LoadPackageResources(m_pFEPackage); },
+-        [this] { FESceneManager::Instance()->InitializeScene(this); });
+-#else
++    nativePackage.StartObjectLifetimes(m_pFEPackage);
++#endif
+     mState = 5;
+ 
+     LoadPackageResources(m_pFEPackage);
+ 
+     FESceneManager::Instance()->InitializeScene(this);
+-#endif
+ 
+     if (m_pAllocator != 0)
+     {
+@@ -217,9 +231,6 @@ void QueueResourceLoadCallback::Callback(FEResourceHandle* pFeResourceHandle)
+ 
+ void FEScene::AllResourcesLoadedCallback()
+ {
+-#if defined(MSCHARGED_NATIVE)
+-    FrontendSceneResourcesLoadedCallback();
+-#endif
+ }
+ 
+ void FEScene::ReleaseResourceHandles()

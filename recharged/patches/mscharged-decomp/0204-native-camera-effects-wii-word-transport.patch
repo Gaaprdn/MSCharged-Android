@@ -1,0 +1,31 @@
+Subject: Preserve the original camera transition fabs expression on native hosts
+
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+
+Upstream now owns the Thwomp event as ThwompObject* plus eThwompState,
+produces it from thwomp->mState and consumes THWOMP_STATE_FALLING. Retire
+the superseded opaque pointer/copied-word adaptation and its helper include.
+Keep those original typed event declarations, producer, handlers and lifetime.
+
+Supply the MWCC __fabs operation with the explicit standard double overload,
+retaining the original float subtraction and float result. Keep the original
+expression on console; no camera transition, timing or behavior is changed.
+
+This source-only refresh does not establish camera-event/runtime readiness.
+
+diff --git a/src/Game/Camera/GameplayCameraEffects.cpp b/src/Game/Camera/GameplayCameraEffects.cpp
+index 9981102..6b3b0a1 100644
+--- a/src/Game/Camera/GameplayCameraEffects.cpp
++++ b/src/Game/Camera/GameplayCameraEffects.cpp
+@@ -409,7 +409,11 @@ void GameplayCameraEffects::UpdateTransition(float deltaTime)
+ 
+     mTransitionBlend
+         = nlMinEquals(nlMaxEquals(mTransitionBlend, 0.0f), 1.0f);
++#ifdef MSCHARGED_NATIVE
++    mTransitionBlend = (float)std::fabs(static_cast<double>(1.0f - mTransitionBlend));
++#else
+     mTransitionBlend = (float)__fabs(1.0f - mTransitionBlend);
++#endif
+     if (mTransitionBlend != 0.0f)
+     {
+         mTransitionScale = Interpolate(

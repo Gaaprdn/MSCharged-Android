@@ -1,0 +1,60 @@
+Subject: [PATCH] Preserve original ordinary-save Wii byte records on native hosts
+
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+Scope: Serialized-data transport only; original save requests, callbacks, CRC and readiness decisions remain.
+
+diff --git a/src/Game/DB/SaveLoad.cpp b/src/Game/DB/SaveLoad.cpp
+index cd21fb4..265a5cd 100644
+--- a/src/Game/DB/SaveLoad.cpp
++++ b/src/Game/DB/SaveLoad.cpp
+@@ -8,6 +8,9 @@
+ #if defined(VERSION_R4QK01)
+ #include <revolution/nand_fwd.h>
+ #endif
++#if defined(MSCHARGED_NATIVE)
++#include "platform/save_data.h"
++#endif
+ #include "Game/TweakRegistry.h"
+ 
+ #include "Game/GameSceneManager.h"
+@@ -625,9 +628,17 @@ void SaveLoad::WriteSaveData()
+         GameInfoManager::GetInstance()->SerializeSettings((u8*)SaveBuffer + sizeof(SaveFileHeader));
+     }
+ 
++#if defined(MSCHARGED_NATIVE)
++    mscharged::platform::EncodeOriginalSavePayload((u8*)SaveBuffer + sizeof(SaveFileHeader),
++        dataSize - sizeof(SaveFileHeader), OnlineMode);
++#endif
+     SaveFileHeader* header = (SaveFileHeader*)SaveBuffer;
+     header->Size = dataSize;
+     header->CRC = nlChecksum32((u8*)SaveBuffer + sizeof(SaveFileHeader), alignedSize - sizeof(SaveFileHeader));
++#if defined(MSCHARGED_NATIVE)
++    header->Size = mscharged::platform::OriginalSaveWord(header->Size);
++    header->CRC = mscharged::platform::OriginalSaveWord(header->CRC);
++#endif
+     HandleNANDResult(nlFlashWrite(SaveBuffer, alignedSize, WriteSaveFileCallback));
+ }
+ 
+@@ -635,7 +646,11 @@ bool SaveLoad::ReadSaveData(u32 size)
+ {
+     SaveFileHeader* header = (SaveFileHeader*)SaveBuffer;
+     u32 checksum = nlChecksum32((u8*)SaveBuffer + sizeof(SaveFileHeader), size - sizeof(SaveFileHeader));
++#if defined(MSCHARGED_NATIVE)
++    if (mscharged::platform::OriginalSaveWord(header->CRC) != checksum)
++#else
+     if (header->CRC != checksum)
++#endif
+     {
+         nlPrintf("SAVE FILE IS CORRUPT: The checksum is incorrect.\n");
+         nlFree(SaveBuffer);
+@@ -646,6 +661,10 @@ bool SaveLoad::ReadSaveData(u32 size)
+         return false;
+     }
+ 
++#if defined(MSCHARGED_NATIVE)
++    mscharged::platform::DecodeOriginalSavePayload((u8*)SaveBuffer + sizeof(SaveFileHeader),
++        size - sizeof(SaveFileHeader), OnlineMode);
++#endif
+     void* allocation = SaveBuffer;
+     void* data = (u8*)SaveBuffer + sizeof(SaveFileHeader);
+     SaveBuffer = data;

@@ -1,0 +1,20 @@
+# Patch: 0488-original-frontend-mii-resource-admission
+# Upstream-base: 7a6bf165d9f1c5914181c079c7d4bfa7204f3509
+# Scope: Explicit native diagnostic admits literal original resource services34/35.
+# Original MiiManager constructor, async archive request and readiness predicate unchanged.
+# No icon rendering, replacement assets or successful readiness substitutions.
+
+diff --git a/src/Game/AsyncLoading.cpp b/src/Game/AsyncLoading.cpp
+index 5bcc7b2..b2a2eec 100644
+--- a/src/Game/AsyncLoading.cpp
++++ b/src/Game/AsyncLoading.cpp
+@@ -617,7 +617,8 @@ void AsyncLoadingManager::DoFunctionCall(unsigned int functionIndex)
+         FinishLoadingStepOrUndo(this, UpdateFontLoading(&gLoadInGameFonts));
+         break;
+ #endif
+-#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE) \
++    || (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_MII_RESOURCES))
+     case 34:
+         SetLoadingComment("AsyncMiiLoadingBegin");
+         if (MiiManager::s_pInstance == 0)

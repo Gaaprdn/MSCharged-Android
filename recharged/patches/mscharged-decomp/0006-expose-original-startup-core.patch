@@ -1,0 +1,134 @@
+Subject: Expose the original initialization prefix for incremental native startup
+
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+
+Retain the entire original main.cpp initialization, task priorities and game
+loop. Only native builds omit MWCC PowerPC GQR assembly; native animation
+decoders are selected separately by patch0019. Add a separate selected-source
+diagnostic prefix without modifying the original entry's game logic or globals.
+The diagnostic prefix and full entry must not be linked together.
+
+diff --git a/include/Game/Startup.h b/include/Game/Startup.h
+new file mode 100644
+index 0000000..e011b24
+--- /dev/null
++++ b/include/Game/Startup.h
+@@ -0,0 +1,7 @@
++#ifndef GAME_STARTUP_H
++#define GAME_STARTUP_H
++
++extern volatile int g_Region;
++void InitializeCore();
++
++#endif // GAME_STARTUP_H
+diff --git a/src/Game/Startup.cpp b/src/Game/Startup.cpp
+new file mode 100644
+index 0000000..a99d790
+--- /dev/null
++++ b/src/Game/Startup.cpp
+@@ -0,0 +1,85 @@
++#include "Game/Startup.h"
++#include "Game/main.h"
++#include "NL/nlMain.h"
++
++extern "C" u8 SCGetLanguage();
++
++volatile int g_Region = 3;
++nlLocalization::nlLanguage g_Language;
++
++int GetRegion()
++{
++    int region = 0;
++    if (g_Region != 3)
++    {
++        region = g_Region;
++    }
++    return region;
++}
++
++void InitializeCore()
++{
++    // GQR setup follows the platform OSInitFastCast implementation.
++    // Native decoders will use explicit arithmetic instead of PowerPC GQRs.
++#ifndef MSCHARGED_NATIVE
++    // clang-format off
++    asm {
++        li r3, 4
++        oris r3, r3, 4
++        mtspr 0x392, r3
++        li r3, 5
++        oris r3, r3, 5
++        mtspr 0x393, r3
++        li r3, 6
++        oris r3, r3, 6
++        mtspr 0x394, r3
++        li r3, 7
++        oris r3, r3, 7
++        mtspr 0x395, r3
++    }
++    // clang-format on
++#endif
++
++    switch (GetRegion())
++    {
++    case 0:
++        switch (SCGetLanguage())
++        {
++        case 3:
++            g_Language = nlLocalization::LangNAFrench;
++            break;
++        case 4:
++            g_Language = nlLocalization::LangNASpanish;
++            break;
++        default:
++            g_Language = nlLocalization::LangEnglish;
++            break;
++        }
++        break;
++    case 1:
++        switch (SCGetLanguage())
++        {
++        case 2:
++            g_Language = nlLocalization::LangGerman;
++            break;
++        case 3:
++            g_Language = nlLocalization::LangFrench;
++            break;
++        case 4:
++            g_Language = nlLocalization::LangSpanish;
++            break;
++        case 5:
++            g_Language = nlLocalization::LangItalian;
++            break;
++        default:
++            g_Language = nlLocalization::LangUKEnglish;
++            break;
++        }
++        break;
++    case 2:
++        g_Language = nlLocalization::LangJapanese;
++        break;
++    }
++
++    nlInit();
++}
+diff --git a/src/Game/main.cpp b/src/Game/main.cpp
+index d63901e..b569fc0 100644
+--- a/src/Game/main.cpp
++++ b/src/Game/main.cpp
+@@ -409,6 +409,7 @@ void OnCommonConfigLoaded(Config*)
+ 
+ static void Initialize()
+ {
++#ifndef MSCHARGED_NATIVE
+     // GQR setup follows the platform OSInitFastCast implementation.
+     // clang-format off
+     asm {
+@@ -426,6 +427,7 @@ static void Initialize()
+         mtspr 0x395, r3
+     }
+     // clang-format on
++#endif
+ 
+     switch (GetRegion())
+     {

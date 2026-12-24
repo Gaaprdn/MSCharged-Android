@@ -1,0 +1,18 @@
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+Purpose: Record original RLG stream count/stride as live native array extent metadata.
+
+diff --git a/src/NL/gl/glLoadModel.cpp b/src/NL/gl/glLoadModel.cpp
+index 870a34a..efe5122 100644
+--- a/src/NL/gl/glLoadModel.cpp
++++ b/src/NL/gl/glLoadModel.cpp
+@@ -219,6 +219,10 @@ static void FixupModelData(RLGReader* reader)
+ #if defined(MSCHARGED_NATIVE)
+                 stream->address = (unsigned char*)((uintptr_t)stream->address
+                                 + (uintptr_t)reader->m_pVertexData);
++#if defined(MSCHARGED_GAME_MODULE)
++                mscharged::platform::RegisterGameGraphicsArray(stream->address,
++                    std::size_t(packet->numUniqueVertices) * stream->stride);
++#endif
+ #else
+                 stream->address = (unsigned char*)((unsigned long)stream->address
+                                 + (unsigned long)reader->m_pVertexData);

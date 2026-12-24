@@ -1,0 +1,113 @@
+Subject: [PATCH] Preserve original OS reset source with native SDK thread registry
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+Purpose: Canonical compiler declarations and full-width native thread-list ABI; original shutdown algorithms retained.
+
+diff --git a/libs/RVL_SDK/include/revolution/os/OS.h b/libs/RVL_SDK/include/revolution/os/OS.h
+index f5094f5..9ba1b8b 100644
+--- a/libs/RVL_SDK/include/revolution/os/OS.h
++++ b/libs/RVL_SDK/include/revolution/os/OS.h
+@@ -57,15 +57,7 @@ typedef enum OSExceptionType {
+     OS_EXC_MAX
+ } OSExceptionType;
+ 
+-typedef struct OSIOSRev {
+-    u8 idHi;
+-    u8 idLo;
+-    u8 verMajor;
+-    u8 verMinor;
+-    u8 buildMon;
+-    u8 buildDay;
+-    u16 buildYear;
+-} OSIOSRev;
++#include <revolution/os/OSIOSRev.h>
+ 
+ typedef void (*OSExceptionHandler)(u8 type, OSContext* context);
+ 
+diff --git a/libs/RVL_SDK/include/revolution/os/OSIOSRev.h b/libs/RVL_SDK/include/revolution/os/OSIOSRev.h
+new file mode 100644
+index 0000000..dfaa062
+--- /dev/null
++++ b/libs/RVL_SDK/include/revolution/os/OSIOSRev.h
+@@ -0,0 +1,16 @@
++#ifndef REVOLUTION_OS_IOS_REV_H
++#define REVOLUTION_OS_IOS_REV_H
++
++#include <revolution/types.h>
++
++typedef struct OSIOSRev {
++    u8 idHi;
++    u8 idLo;
++    u8 verMajor;
++    u8 verMinor;
++    u8 buildMon;
++    u8 buildDay;
++    u16 buildYear;
++} OSIOSRev;
++
++#endif // REVOLUTION_OS_IOS_REV_H
+diff --git a/src/RVL_SDK/os/OSReset.c b/src/RVL_SDK/os/OSReset.c
+index 1e184ff..802d49b 100644
+--- a/src/RVL_SDK/os/OSReset.c
++++ b/src/RVL_SDK/os/OSReset.c
+@@ -4,7 +4,26 @@
+ #include <revolution/vi/vi3in1.h>
+ #include <revolution/os/OSNandbootInfo.h>
+ #include <revolution/sc_fwd.h>
++#if defined(MSCHARGED_NATIVE)
++#include <string.h>
++#else
+ #include <mem.h>
++#endif
++
++#if defined(MSCHARGED_NATIVE)
++#include <revolution/os/OSIOSRev.h>
++#include <revolution/os/OSStateFlags.h>
++#include <revolution/os/OSAudioSystem.h>
++#include <revolution/os/OSPlayRecord.h>
++#include <revolution/os/OSArena.h>
++#include "platform/thread_registry_abi.h"
++// Original Wii declarations hidden by the canonical native GameCube facade.
++BOOL __OSSyncSram(void);
++BOOL __OSGetRTCFlags(u32* flags);
++BOOL __OSClearRTCFlags(void);
++u8 OSGetAppType(void);
++extern volatile u32 PI_HW_REGS[];
++#endif
+ 
+ #if defined(VERSION_R4QK01)
+ #include <revolution/esp/esp.h>
+@@ -17,6 +36,10 @@ typedef struct SCIdleModeInfo {
+     u8 wc24;
+ } SCIdleModeInfo;
+ 
++#if defined(MSCHARGED_NATIVE)
++void SCGetIdleMode(SCIdleModeInfo* mode);
++#endif
++
+ enum {
+     OS_STATE_FLAGS_SHUTDOWN_NONE = 0,
+     OS_STATE_FLAGS_SHUTDOWN_POWER_OFF,
+@@ -37,7 +60,11 @@ enum {
+ #define EXEC_WORK_ARENA_LO ((void*)0x81280000)
+ #define EXEC_WORK_ARENA_HI ((void*)0x812F0000)
+ 
++#if defined(MSCHARGED_NATIVE)
++#define __OSActiveThreadQueue (*ChargedNativeActiveThreadQueue())
++#else
+ OSThreadQueue __OSActiveThreadQueue AT_ADDRESS(OS_BASE_CACHED | 0x000000DC);
++#endif
+ 
+ void __OSGetIOSRev(OSIOSRev* rev);
+ 
+@@ -94,7 +121,11 @@ static void KillThreads(void) {
+     OSThread* next;
+ 
+     for (thread = __OSActiveThreadQueue.head; thread; thread = next) {
++#if defined(MSCHARGED_NATIVE)
++        next = thread->linkActive.next;
++#else
+         next = thread->nextActive;
++#endif
+ 
+         switch (thread->state) {
+         case 1:

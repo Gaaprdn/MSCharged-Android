@@ -1,0 +1,291 @@
+Subject: Declare the port's opt-in tweak hooks
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+
+Opt-in game tweaks are the first changes of the port's mod phase: the player
+turns them on in [gameplay] of recharged.ini, and each is off by default. This
+series is separate from the faithful series and applied after it. Its hooks
+are compiled only into the game module built with MSCHARGED_TWEAKS; there,
+every hook takes the original path unless its tweak is enabled. Other targets
+that build the same sources keep the original code unchanged.
+
+Add include/mscharged_tweaks.h, the hooks' interface to the port
+(src/platform/game_tweaks.cpp in the game module).
+
+diff --git a/include/mscharged_tweaks.h b/include/mscharged_tweaks.h
+new file mode 100644
+index 0000000..eac07d7
+--- /dev/null
++++ b/include/mscharged_tweaks.h
+@@ -0,0 +1,272 @@
++#ifndef MSCHARGED_TWEAKS_H
++#define MSCHARGED_TWEAKS_H
++
++// Opt-in game tweaks of the native port ([gameplay] in recharged.ini). They
++// are not part of the original game. Their hooks exist only in builds with
++// MSCHARGED_TWEAKS, and each keeps the original behaviour unless the player
++// enabled its tweak. The functions are the port's src/platform/game_tweaks.cpp.
++#if defined(MSCHARGED_TWEAKS)
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++// Bits of the enabled set (mscharged::GameTweak).
++enum
++{
++    MSCHARGED_TWEAK_SKIP_INTRO = 0,
++    MSCHARGED_TWEAK_FAST_MENUS = 1,
++    MSCHARGED_TWEAK_NO_MEGA_STRIKES = 2,
++    MSCHARGED_TWEAK_UNLOCK_ALL = 3,
++    MSCHARGED_TWEAK_CPU_VS_CPU = 4,
++    MSCHARGED_TWEAK_FAST_TERRAIN = 5,
++    MSCHARGED_TWEAK_MIRROR_MATCH = 6,
++    MSCHARGED_TWEAK_THUNDER_ISLAND_WALLS = 7,
++    MSCHARGED_TWEAK_BLUE_PEACH = 8,
++    MSCHARGED_TWEAK_NO_HUD = 9,
++    // No match has this one any more (issue #256): the bit stays for the
++    // replays recorded with it (tweak patch 0023).
++    MSCHARGED_TWEAK_FAIR_BALL_CONTESTS = 10,
++    MSCHARGED_TWEAK_ROBOT_GOALIES = 11,
++    MSCHARGED_TWEAK_SUPER_TEAM = 12,
++    MSCHARGED_TWEAK_SECURE_STADIUMS = 13,
++    MSCHARGED_TWEAK_MATCH_POINT = 14,
++    MSCHARGED_TWEAK_OVERRIDE_RETAIL_MENUS = 15,
++    MSCHARGED_TWEAK_STATS_FIRST = 16,
++};
++
++bool mscharged_tweak_enabled(int tweak);
++
++// Whether the match is the replay of one recorded with Defence priority, a
++// tweak until 1.2.8 (tweak patch 0023): only that replay still plays by it.
++bool mscharged_tweak_replay_fair_ball_contests(void);
++
++// European revision 1 data on the revision 2 code (set by the host for such a
++// disc, whatever the enabled set): its sound bank number, presentation script
++// native and in-game texture budget. Identity without such a disc.
++int mscharged_tweak_rev1_sound_bank(int bank);
++unsigned int mscharged_tweak_rev1_presentation_function(unsigned int function);
++unsigned long mscharged_tweak_rev1_ingame_texture_budget(unsigned long size);
++
++// Mirror match: away kits made where the game has none: Mario's, Luigi's,
++// Wario's and Waluigi's whole kit, Peach's menu pictures and Mega Strike hand.
++// The colour (0xRRGGBB) of a captain's made kit and its kit texture, 0 when
++// he has none (the texture also when the game has his field kit); the two
++// teams whose textures and pictures tell the team-coloured texels apart;
++// turning texture `source` of a loaded bundle into the away kit in place,
++// renamed `target` (team textures compare with texture `texture0`/`texture1`
++// of the reference teams' bundles); recolouring one texture in place (its
++// 32-byte header and levels, as bundles store them): a kit texture, a team
++// texture compared with the same texture of the reference teams, or a painted
++// picture of the captain; and whether the game's photos of him (the newspaper
++// after a match) recolour cleanly.
++unsigned mscharged_tweak_away_kit_colour(const char* captain);
++unsigned mscharged_tweak_away_kit_source(const char* captain);
++const char* mscharged_tweak_away_kit_reference(const char* captain, int index);
++bool mscharged_tweak_make_away_kit(const char* captain, bool team, void* bundle, unsigned long size, unsigned source,
++    unsigned target, const void* reference0, unsigned long size0, unsigned texture0, const void* reference1,
++    unsigned long size1, unsigned texture1);
++enum
++{
++    MSCHARGED_AWAY_KIT_TEXTURE = 0,
++    MSCHARGED_AWAY_TEAM_TEXTURE = 1,
++    MSCHARGED_AWAY_PICTURE = 2,
++};
++bool mscharged_tweak_recolour_away_texture(const char* captain, int kind, void* texture, unsigned long size,
++    const void* reference0, unsigned long size0, const void* reference1, unsigned long size1);
++bool mscharged_tweak_away_kit_photos(const char* captain);
++
++// Skip intro: whether the title screen still has to be passed this launch,
++// and taking that single press of A.
++bool mscharged_tweak_title_pending(void);
++bool mscharged_tweak_take_title_press(void);
++
++// Fast menus. Once a frame the front end reports whether its menus are up
++// (outside matches and the boot screens) and whether its presentation runs a
++// transition script.
++void mscharged_tweak_frontend_frame(bool menus, bool transition);
++bool mscharged_tweak_fast_menus(void);
++bool mscharged_tweak_fast_transition(void);
++// Time dilation of a task during a transition: only the camera task runs on
++// transition time; every other task (effects, audio, pads) keeps real time.
++void mscharged_tweak_set_transition_task(const void* task);
++float mscharged_tweak_task_dilation(const void* task);
++// A time step back on real time: in the camera task during a transition the
++// step without its transition dilation, anywhere else the step itself.
++float mscharged_tweak_real_time(float deltaTime);
++// Slides reset (Update(0)) this frame keep their first frame.
++void mscharged_tweak_note_slide_reset(const void* slide);
++bool mscharged_tweak_slide_reset_this_frame(const void* slide);
++
++// Frame rate above the original ([display] frame_rate). The host then
++// presents every frame as the game swaps and paces the next one itself
++// (glxSwap.cpp); VI retraces keep their real rate for what counts them.
++// The swap mode no original state uses: the host's swap.
++enum
++{
++    MSCHARGED_SWAP_HOST = 16,
++};
++bool mscharged_tweak_host_frames(void);
++// The swap mode a task state draws with; the original's mode also tells the
++// original frame (two VI fields in mode 2, else one).
++int mscharged_tweak_swap_mode(unsigned taskState, int swapMode);
++void mscharged_tweak_host_swap(void);
++// Once a frame, at its start: the frame's real duration. Steps the original
++// makes once per frame keep its pace through these: the frame's length in
++// original frames (1 at the original rate, 0.5 at twice it), whether this
++// frame starts a new original frame (about as many a second as the original
++// drew), and the number of original frames so far for a rendered frame count.
++// Without a raised frame rate they are 1, true and the rendered count.
++void mscharged_tweak_begin_frame(float realSeconds);
++float mscharged_tweak_original_frames(void);
++bool mscharged_tweak_original_frame(void);
++unsigned long mscharged_tweak_frame_number(unsigned long renderedFrame);
++
++// Performance mode ([display] performance_mode, a host display setting outside
++// the tweak mask): lighter matches. The first is the setting itself (for match
++// loading); the second is true while a match runs with it on, so menus keep
++// every effect. The hooks only skip decorative work: no gameplay state and no
++// random number the game or the network shares depends on what they skip.
++bool mscharged_tweak_performance_mode(void);
++bool mscharged_tweak_performance_match(void);
++// Wider view ([display] wider_view, issue #91, a host setting outside the
++// tweak mask): the shape of the window's picture divided by 16:9 while the
++// picture fills a window of another shape, 1 otherwise (the game's own view).
++// The host fills the window only while the match's stadium is drawn (the
++// render task reports it each frame); the menus keep the game's own picture.
++// The 3D view extends to the shape: more to the sides on a wider picture, more
++// above and below on a taller one. The HUD and the match's front-end overlays
++// keep their 16:9 layout in the picture's middle; full-screen layers cover the
++// whole picture. Every helper below leaves its values unchanged at 1.
++float mscharged_tweak_view_shape(void);
++void mscharged_tweak_report_match_view(void);
++// The vertical field of view (radians) and aspect of the extended 3D view.
++void mscharged_tweak_view_perspective(float* fov, float* aspect);
++// A 2D layout size of the 16:9 picture extended to the whole picture.
++void mscharged_tweak_view_extend(float* width, float* height);
++// Moves the point (x, y) of a width x height 2D layout of the whole picture
++// into the picture's 16:9 middle.
++void mscharged_tweak_view_middle(float* x, float* y, float width, float height);
++// Screen coordinates (-1 to 1) of the game's own view moved to where the
++// extended view shows the same point (to_wide), and back (to_original).
++void mscharged_tweak_view_to_wide(float* x, float* y);
++void mscharged_tweak_view_to_original(float* x, float* y);
++// The four texture coordinates (u, v pairs) of a texture covering the whole
++// picture: it keeps its shape, cropped to the wider or taller picture.
++void mscharged_tweak_view_cover_uv(float* uv);
++// A span (position, length) along x or y of a scissor box in EFB pixels, laid
++// out for the whole picture, moved into its 16:9 middle (a position already
++// there stays with move_position 0).
++void mscharged_tweak_view_middle_span(int horizontal, int move_position, int* position, int* length, int extent);
++// The stadium of the match being rendered (frame recordings).
++void mscharged_tweak_report_stadium(int stadium);
++
++// Sound group volumes ([audio] in recharged.ini, a host setting outside the
++// tweak mask): the decibels to add to a sound of the named sound bank (null
++// when unknown) and mix category (its voice's calculation slider), 0 while
++// every group is at 100 %; and the gain (0-1) of the movies' audio samples.
++float mscharged_tweak_sound_volume(const char* bank, unsigned category);
++float mscharged_tweak_movie_volume(void);
++// The sound being set (SoundPlaybackEvent): its group's level becomes the MIX
++// fader of the voices MIXSetInput sets until it is cleared, so it lowers what
++// the sound plays on the PC and not what the Wii Remote speaker plays. The
++// fader is in tenths of a decibel, 0 outside such a sound.
++void mscharged_tweak_set_sound_level(const char* bank, unsigned category);
++void mscharged_tweak_clear_sound_level(void);
++int mscharged_tweak_sound_fader(void);
++
++// No HUD: whether the match's HUD, player markers and captions are hidden.
++// Each match starts with the tweak's choice; the host's H key shows or hides
++// them during a match. Once a frame, at its start, the key's presses are
++// taken.
++void mscharged_tweak_hud_frame(void);
++bool mscharged_tweak_hud_hidden(void);
++
++// The front end's logo reads RECHARGED (issue #63; always on, the host's
++// RECHARGED_ORIGINAL_LOGO=1 keeps the game's own): a front-end scene file as
++// read from the disc (Wii FENL bytes), or a rewritten copy of it (its size in
++// *size), valid until the next call.
++void* mscharged_tweak_frontend_package(void* data, unsigned long* size);
++
++// Robot goalies: lays the robot goalie texture of a bundle `robot` (the disc's
++// unused art/characters/superteamgoalie) onto every goalie texture of a loaded
++// bundle, in place: the teams' kits and away kits, the eye and the shine mask.
++// Returns how many textures it rewrote.
++int mscharged_tweak_robot_goalie_textures(void* bundle, unsigned long size, const void* robot,
++    unsigned long robotSize);
++
++// "Super Team": whether the player of `characterClass` on `team` (0 home, 1 away)
++// is a robot of the Super Team; the robot model id of a character model; the
++// robot's body texture (present once the robot textures are loaded); the robot
++// version of a character model (.rlg data with the character's .shier) and the
++// robot textures (a .rlt bundle), in the game heap for
++// mscharged_tweak_super_team_free, or 0 (src/platform/super_team.cpp).
++int mscharged_tweak_super_team(int team, int characterClass);
++unsigned long mscharged_tweak_super_team_model_id(unsigned long id);
++unsigned long mscharged_tweak_super_team_texture(void);
++void* mscharged_tweak_super_team_model(const void* model, unsigned long size, const void* skeleton,
++    unsigned long skeletonSize, unsigned long* madeSize);
++void* mscharged_tweak_super_team_textures(unsigned long* madeSize);
++void mscharged_tweak_super_team_free(void* data);
++// The match's resource pool holds the robots too (AsyncLoading.cpp): the room
++// the robots of this match need in pool 0 (headers) or 1 (vertex and texture
++// data) on top of the original budget, 0 without robots; whether a robot item
++// of `size` bytes (a made model or bundle) still fits in it; and what an item
++// took of pools 0 and 1 once loaded.
++unsigned long mscharged_tweak_super_team_pool_room(int pool);
++int mscharged_tweak_super_team_fits(unsigned long size);
++void mscharged_tweak_super_team_spent(unsigned long header, unsigned long data);
++
++// Override retail menus (development switch): the match's pause menu
++// (pausemenu_v3.fen; not the Strikers 101 one) is drawn by the host, over the
++// blurred game. The game's scene still runs and decides everything, with its
++// players' pointers and buttons; it is only not drawn.
++bool mscharged_tweak_pause_menu_replaced(void);
++// Whether the host stands in for the game's menu scene `scene` (an FEScene's
++// m_uHashID: the pause menu, and the front end's Options,
++// options_main_menu.fen), which then runs undrawn.
++bool mscharged_tweak_menu_scene_hidden(unsigned long scene);
++// A button of the game's menu `menu` pressed by the player of `pad` (1: the
++// pause menu, by ePauseMenuAction; 3: the main menu, by eMainMenuItem): true
++// when one of Recharged's pages takes it (the pause menu's Audio and Visual
++// Options, the main menu's ONLINE), and the scene does nothing.
++bool mscharged_tweak_menu_press_taken(int menu, int button, int pad);
++// Once a frame (BeginFrameTask): what the host asked the game's menus to do.
++void mscharged_tweak_menus_frame(void);
++// While the host draws the pause menu, a player's cursor (wiicursor.fen's
++// cursor0-3) is drawn by the host on top of it: the front end marks the
++// cursor's drawing (begin returns the state for end) and hands its pictures
++// (a glQuad3 with the instance's nlMatrix4) and its text (the font's glPoly2
++// quads with their glMatrixHandle) to the host, which then are not drawn.
++int mscharged_tweak_cursor_capture_begin(const void* instance);
++void mscharged_tweak_cursor_capture_end(int previous);
++bool mscharged_tweak_cursor_capture_quad(unsigned long texture, const void* matrix, const void* quad);
++bool mscharged_tweak_cursor_capture_text(unsigned long texture, const void* matrix_handle, const void* quads,
++                                         int count);
++
++// Training: the item (ePowerUpType) the team that trains gets at every
++// kickoff, -1 for none; and, once per launch, whether the launcher's Start
++// training asked to go from the title straight into a training match, with
++// its captain (eTeamID) and stadium (eStadiumID).
++int mscharged_tweak_training_item(void);
++bool mscharged_tweak_take_training_start(int* captain, int* stadium);
++// Training's opponent: its captain (eTeamID, -1 for the default one), how many
++// of its four fielders play (0 to 4), whether its goalie plays, and whether a
++// goal goes straight to the kickoff, without its celebration.
++int mscharged_tweak_training_away_captain(void);
++int mscharged_tweak_training_away_fielders(void);
++bool mscharged_tweak_training_away_goalie(void);
++bool mscharged_tweak_training_skip_goal(void);
++// And its skill (0 training, 1 rookie to 5 mega striker, as the game's Gameplay
++// options number them; -1 for the game's own setting).
++int mscharged_tweak_training_away_skill(void);
++// Whether the pad that starts the match plays the away team (the home one
++// otherwise).
++bool mscharged_tweak_training_play_away(void);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif // MSCHARGED_TWEAKS
++#endif // MSCHARGED_TWEAKS_H

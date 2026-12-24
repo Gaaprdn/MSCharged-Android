@@ -1,0 +1,60 @@
+Subject: Avoid native platform macro redefinitions with the original bindings intact
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+
+diff --git a/src/NL/nlAVLTree.cpp b/src/NL/nlAVLTree.cpp
+index ecc7bb1..90a3fac 100644
+--- a/src/NL/nlAVLTree.cpp
++++ b/src/NL/nlAVLTree.cpp
+@@ -2,11 +2,15 @@
+ #if defined(MSCHARGED_NATIVE)
+ #if defined(_MSC_VER)
+ #include <malloc.h>
++#ifndef __alloca
+ #define __alloca _alloca
++#endif
+ #else
++#ifndef __alloca
+ #define __alloca __builtin_alloca
+ #endif
+ #endif
++#endif
+ 
+ /**
+  * Offset/Address/Size: 0x0 | 0x802A8D80 | size: 0x360
+diff --git a/src/NL/nlFont.cpp b/src/NL/nlFont.cpp
+index 4b29162..9791171 100644
+--- a/src/NL/nlFont.cpp
++++ b/src/NL/nlFont.cpp
+@@ -11,11 +11,15 @@
+ #include <type_traits>
+ #if defined(_MSC_VER)
+ #include <malloc.h>
++#ifndef __alloca
+ #define __alloca _alloca
++#endif
+ #else
+ #include <alloca.h>
++#ifndef __alloca
+ #define __alloca alloca
+ #endif
++#endif
+ 
+ // Preserve the original null-plus-one token sentinel without undefined native
+ // pointer arithmetic. No token, parser branch or request is changed.
+diff --git a/src/RVL_SDK/gamespy/common/gsPlatformSocket.h b/src/RVL_SDK/gamespy/common/gsPlatformSocket.h
+index f35e54a..eb28a6f 100644
+--- a/src/RVL_SDK/gamespy/common/gsPlatformSocket.h
++++ b/src/RVL_SDK/gamespy/common/gsPlatformSocket.h
+@@ -124,6 +124,12 @@ SOHostEnt* gethostbyname(const char* name);
+ 
+ int getsockname(SOCKET sock, SOCKADDR* addr, int* len);
+ 
++#if defined(MSCHARGED_NATIVE)
++#undef htonl
++#undef ntohl
++#undef htons
++#undef ntohs
++#endif
+ #define htonl(l) SOHtoNl((u32)l)
+ #define ntohl(l) SONtoHl((u32)l)
+ #define htons(s) SOHtoNs((u16)s)

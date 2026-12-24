@@ -1,0 +1,266 @@
+From: mscharged-port
+Subject: Prepare source-owned shadow, scorch and retained opacity states
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+
+diff --git a/include/NL/glx/GXPipelinePreparation.h b/include/NL/glx/GXPipelinePreparation.h
+index e1e9b50..56381be 100644
+--- a/include/NL/glx/GXPipelinePreparation.h
++++ b/include/NL/glx/GXPipelinePreparation.h
+@@ -26,3 +26,22 @@ inline void glxConfigureMaterialOpacityColourPass(int stage)
+     GXSetTevKAlphaSel(static_cast<GXTevStageID>(stage), GX_TEV_KASEL_K1_A);
+     gxSetTevAlphaIn(stage, 7, 7, 7, 6);
+ }
++
++#if defined(MSCHARGED_AUTOMATIC_PREWARM)
++template <typename Emit>
++inline void glxCollectRetainedOpacityPipelineStates(bool depthPrepass, Emit emit)
++{
++    // Draw restores blend/depth after its opacity colour pass, but leaves the
++    // stage's K1_A alpha input. A following packet of the same material can use
++    // that retained input in its ordinary draw or its next alpha depth prepass.
++    gxRestoreBlendMode();
++    gxRestoreZMode();
++    emit();
++    if (depthPrepass)
++    {
++        const bool colourUpdate = gxSetColourUpdate(false);
++        emit();
++        gxSetColourUpdate(colourUpdate);
++    }
++}
++#endif
+diff --git a/src/Game/Render/StadiumLoading.cpp b/src/Game/Render/StadiumLoading.cpp
+index 67d0adc..893aa46 100644
+--- a/src/Game/Render/StadiumLoading.cpp
++++ b/src/Game/Render/StadiumLoading.cpp
+@@ -152,6 +152,30 @@ DrawableObject** GetNumberRenderObjects()
+ }
+ 
+ #if defined(MSCHARGED_AUTOMATIC_PREWARM)
++namespace {
++struct AutomaticPlanarShadowVisitor
++{
++    void Visit(const unsigned long&, DrawableObject** value)
++    {
++        const DrawableObject* drawable = value ? *value : 0;
++        // PlanarShadowDrawable::Initialize owns this exact source object type.
++        // Its shadow path, DrawablePowerup and DrawableHammer all duplicate
++        // this model before calling DrawPlanarShadow. Do not enumerate every
++        // world/character/UI model as though it could take that path.
++        if (drawable != 0 && drawable->m_uObjectType == 0x1000D && drawable->m_pModel != 0)
++            mscharged::platform::EnumerateAutomaticPlanarShadowModelPipelines(*drawable->m_pModel);
++    }
++};
++}
++
++void mscharged::platform::EnumerateAutomaticPlanarShadowResources()
++{
++    if (pBasicStadiumInstance == 0) return;
++    AutomaticPlanarShadowVisitor visitor;
++    pBasicStadiumInstance->m_registeredDrawables.Walk(&visitor, &AutomaticPlanarShadowVisitor::Visit);
++    pBasicStadiumInstance->m_drawableMap.Walk(&visitor, &AutomaticPlanarShadowVisitor::Visit);
++}
++
+ void mscharged::platform::EnumerateAutomaticNumberResources()
+ {
+     // Invoked only by the completed match-resource census, before gameplay.
+diff --git a/src/NL/glx/GXCharacterDamageMaterialProgramRender.cpp b/src/NL/glx/GXCharacterDamageMaterialProgramRender.cpp
+index d05630b..da3b1b2 100644
+--- a/src/NL/glx/GXCharacterDamageMaterialProgramRender.cpp
++++ b/src/NL/glx/GXCharacterDamageMaterialProgramRender.cpp
+@@ -349,10 +349,16 @@ void glxCollectCharacterDamagePipelineVariants(const glModelPacket& packet)
+     for (int shadow = 0; shadow < (match && sCharacterDamageShadowLightingEnabled ? 4 : 1); ++shadow)
+     for (int inheritedAlpha = 0; inheritedAlpha < (surface == 8 ? 3 : 1); ++inheritedAlpha)
+     for (int inheritedTexgen = 0; inheritedTexgen != 2; ++inheritedTexgen)
++    for (int scorch = 0; scorch < (match && glGetRasterState(packet.rasterState, GLS_Culling) != 2 ? 2 : 1); ++scorch)
+     {
+-        BeginAutomaticMaterialVariant(packet);
++        // DrawableCharacter::ApplyDamageEffects uses CullBack for its scorch
++        // pass. Change only a local packet, through the original packed setter.
++        glModelPacket drawPacket = packet;
++        if (scorch != 0)
++            glSetRasterState(drawPacket.rasterState, GLS_Culling, 2);
++        BeginAutomaticMaterialVariant(drawPacket);
+         program->ConfigureVertexFormat(true);
+-        program->BindVertexArrays(&packet);
++        program->BindVertexArrays(&drawPacket);
+         // A view switch can enter this program directly after scrolling material
+         // deactivation, which leaves both texture generators at 3x4 identity.
+         // Keep the ordinary reset recipe and this source-defined transition pair.
+@@ -370,15 +376,19 @@ void glxCollectCharacterDamagePipelineVariants(const glModelPacket& packet)
+             GXSetTevKAlphaSel(GX_TEVSTAGE0, glxAutomaticInheritedAlphaSelector(inheritedAlpha));
+         if (shadow != 0)
+             glxConfigureProjectedShadowPipeline(true, shadow == 3, shadow == 2);
+-        EmitAutomaticSkinnedMaterialPipeline(packet);
++        EmitAutomaticSkinnedMaterialPipeline(drawPacket);
+         if (enabled)
+         {
++            gxSaveZMode();
+             const bool colourUpdate = gxSetColourUpdate(false);
+-            EmitAutomaticSkinnedMaterialPipeline(packet);
++            EmitAutomaticSkinnedMaterialPipeline(drawPacket);
+             gxSetColourUpdate(colourUpdate);
+             gxSetZMode(true, GX_EQUAL, true);
+             glxConfigureMaterialOpacityColourPass(1);
+-            EmitAutomaticSkinnedMaterialPipeline(packet);
++            EmitAutomaticSkinnedMaterialPipeline(drawPacket);
++            glxCollectRetainedOpacityPipelineStates(true, [&] {
++                EmitAutomaticSkinnedMaterialPipeline(drawPacket);
++            });
+         }
+     }
+ }
+diff --git a/src/NL/glx/GXCharacterSkinCustomMaterialProgramRender.cpp b/src/NL/glx/GXCharacterSkinCustomMaterialProgramRender.cpp
+index 10eaa86..8e2b695 100644
+--- a/src/NL/glx/GXCharacterSkinCustomMaterialProgramRender.cpp
++++ b/src/NL/glx/GXCharacterSkinCustomMaterialProgramRender.cpp
+@@ -294,6 +294,7 @@ void glxCollectCharacterSkinCustomPipelineVariants(const glModelPacket& packet)
+         EmitAutomaticSkinnedMaterialPipeline(packet);
+         if (sEnableCharacterSkinLighting)
+         {
++            gxSaveZMode();
+             if (sDrawAlphaDepthPass)
+             {
+             const bool colourUpdate = gxSetColourUpdate(false);
+@@ -303,6 +304,9 @@ void glxCollectCharacterSkinCustomPipelineVariants(const glModelPacket& packet)
+             }
+             glxConfigureMaterialOpacityColourPass(1);
+             EmitAutomaticSkinnedMaterialPipeline(packet);
++            glxCollectRetainedOpacityPipelineStates(sDrawAlphaDepthPass, [&] {
++                EmitAutomaticSkinnedMaterialPipeline(packet);
++            });
+         }
+     }
+ }
+diff --git a/src/NL/glx/GXColourFresnelMaterialProgramRender.cpp b/src/NL/glx/GXColourFresnelMaterialProgramRender.cpp
+index 5780c31..be98c57 100644
+--- a/src/NL/glx/GXColourFresnelMaterialProgramRender.cpp
++++ b/src/NL/glx/GXColourFresnelMaterialProgramRender.cpp
+@@ -321,6 +321,7 @@ void glxCollectColourFresnelPipelineVariants(const glModelPacket& packet)
+         EmitAutomaticSkinnedMaterialPipeline(packet);
+         if (sColourFresnelLightingEnabled)
+         {
++            gxSaveZMode();
+             if (sColourFresnelAlphaDepthPass)
+             {
+                 const bool colourUpdate = gxSetColourUpdate(false);
+@@ -330,6 +331,9 @@ void glxCollectColourFresnelPipelineVariants(const glModelPacket& packet)
+             }
+             glxConfigureMaterialOpacityColourPass(0);
+             EmitAutomaticSkinnedMaterialPipeline(packet);
++            glxCollectRetainedOpacityPipelineStates(sColourFresnelAlphaDepthPass, [&] {
++                EmitAutomaticSkinnedMaterialPipeline(packet);
++            });
+         }
+     }
+ }
+diff --git a/src/NL/glx/GXMegaDiffuseMaterialProgramRender.cpp b/src/NL/glx/GXMegaDiffuseMaterialProgramRender.cpp
+index 74ab651..29c90bd 100644
+--- a/src/NL/glx/GXMegaDiffuseMaterialProgramRender.cpp
++++ b/src/NL/glx/GXMegaDiffuseMaterialProgramRender.cpp
+@@ -226,12 +226,16 @@ void glxCollectMegaDiffusePipelineVariants(const glModelPacket& packet)
+         EmitAutomaticSkinnedMaterialPipeline(packet);
+         if (enabled != 0)
+         {
++            gxSaveZMode();
+             const bool colourUpdate = gxSetColourUpdate(false);
+             EmitAutomaticSkinnedMaterialPipeline(packet);
+             gxSetColourUpdate(colourUpdate);
+             gxSetZMode(true, GX_EQUAL, true);
+             glxConfigureMaterialOpacityColourPass(1);
+             EmitAutomaticSkinnedMaterialPipeline(packet);
++            glxCollectRetainedOpacityPipelineStates(true, [&] {
++                EmitAutomaticSkinnedMaterialPipeline(packet);
++            });
+         }
+     }
+ }
+diff --git a/src/NL/glx/GXMegaSpecularFresnelMaterialProgramRender.cpp b/src/NL/glx/GXMegaSpecularFresnelMaterialProgramRender.cpp
+index d4ae990..35ae003 100644
+--- a/src/NL/glx/GXMegaSpecularFresnelMaterialProgramRender.cpp
++++ b/src/NL/glx/GXMegaSpecularFresnelMaterialProgramRender.cpp
+@@ -290,12 +290,16 @@ void glxCollectMegaSpecularFresnelPipelineVariants(const glModelPacket& packet)
+         EmitAutomaticSkinnedMaterialPipeline(packet);
+         if (enabled != 0)
+         {
++            gxSaveZMode();
+             const bool colourUpdate = gxSetColourUpdate(false);
+             EmitAutomaticSkinnedMaterialPipeline(packet);
+             gxSetColourUpdate(colourUpdate);
+             gxSetZMode(true, GX_EQUAL, true);
+             glxConfigureMaterialOpacityColourPass(1);
+             EmitAutomaticSkinnedMaterialPipeline(packet);
++            glxCollectRetainedOpacityPipelineStates(true, [&] {
++                EmitAutomaticSkinnedMaterialPipeline(packet);
++            });
+         }
+     }
+ }
+diff --git a/src/NL/glx/GXMegaSpecularMaterialProgramRender.cpp b/src/NL/glx/GXMegaSpecularMaterialProgramRender.cpp
+index 8fcada2..64e3e93 100644
+--- a/src/NL/glx/GXMegaSpecularMaterialProgramRender.cpp
++++ b/src/NL/glx/GXMegaSpecularMaterialProgramRender.cpp
+@@ -260,14 +260,18 @@ void glxCollectMegaSpecularPipelineVariants(const glModelPacket& packet)
+         if (shadow != 0)
+             glxConfigureProjectedShadowPipeline(true, shadow == 3, shadow == 2);
+         EmitAutomaticSkinnedMaterialPipeline(packet);
+-        if (enabled != 0)
++        // This family fades regardless of the packet lighting flag.
+         {
++            gxSaveZMode();
+             const bool colourUpdate = gxSetColourUpdate(false);
+             EmitAutomaticSkinnedMaterialPipeline(packet);
+             gxSetColourUpdate(colourUpdate);
+             gxSetZMode(true, GX_EQUAL, true);
+             glxConfigureMaterialOpacityColourPass(1);
+             EmitAutomaticSkinnedMaterialPipeline(packet);
++            glxCollectRetainedOpacityPipelineStates(true, [&] {
++                EmitAutomaticSkinnedMaterialPipeline(packet);
++            });
+         }
+     }
+ }
+diff --git a/src/NL/glx/GXSpecularFresnelMaterialProgramRender.cpp b/src/NL/glx/GXSpecularFresnelMaterialProgramRender.cpp
+index cd02008..e5506c4 100644
+--- a/src/NL/glx/GXSpecularFresnelMaterialProgramRender.cpp
++++ b/src/NL/glx/GXSpecularFresnelMaterialProgramRender.cpp
+@@ -291,6 +291,7 @@ void glxCollectSpecularFresnelPipelineVariants(const glModelPacket& packet)
+         EmitAutomaticSkinnedMaterialPipeline(packet);
+         if (sEnableSpecularFresnelLighting)
+         {
++            gxSaveZMode();
+             if (sSpecularFresnelAlphaDepthPass)
+             {
+             const bool colourUpdate = gxSetColourUpdate(false);
+@@ -300,6 +301,9 @@ void glxCollectSpecularFresnelPipelineVariants(const glModelPacket& packet)
+             }
+             glxConfigureMaterialOpacityColourPass(1);
+             EmitAutomaticSkinnedMaterialPipeline(packet);
++            glxCollectRetainedOpacityPipelineStates(sSpecularFresnelAlphaDepthPass, [&] {
++                EmitAutomaticSkinnedMaterialPipeline(packet);
++            });
+         }
+     }
+ }
+diff --git a/src/NL/glx/GXSpecularMaterialProgramRender.cpp b/src/NL/glx/GXSpecularMaterialProgramRender.cpp
+index 1ef0a1f..325c89c 100644
+--- a/src/NL/glx/GXSpecularMaterialProgramRender.cpp
++++ b/src/NL/glx/GXSpecularMaterialProgramRender.cpp
+@@ -298,6 +298,7 @@ void glxCollectSpecularPipelineVariants(const glModelPacket& packet)
+         EmitAutomaticSkinnedMaterialPipeline(packet);
+         if (sSpecularDefaultLightingEnabled)
+         {
++            gxSaveZMode();
+             if (sSpecularDepthPrepassEnabled)
+             {
+             const bool colourUpdate = gxSetColourUpdate(false);
+@@ -307,6 +308,9 @@ void glxCollectSpecularPipelineVariants(const glModelPacket& packet)
+             }
+             glxConfigureMaterialOpacityColourPass(1);
+             EmitAutomaticSkinnedMaterialPipeline(packet);
++            glxCollectRetainedOpacityPipelineStates(sSpecularDepthPrepassEnabled, [&] {
++                EmitAutomaticSkinnedMaterialPipeline(packet);
++            });
+         }
+     }
+ }

@@ -1,0 +1,47 @@
+From: mscharged-port
+Subject: Wait for prepared pipelines before publishing frontend models
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+
+diff --git a/src/Game/FE/feModelManager.cpp b/src/Game/FE/feModelManager.cpp
+index 84bb924..fe9502e 100644
+--- a/src/Game/FE/feModelManager.cpp
++++ b/src/Game/FE/feModelManager.cpp
+@@ -704,6 +704,19 @@ void FEModelManager::FinishLoadModel(FEModelHandle* handle)
+     model->mAnimations->AddFile((char*)model->mAnimationFileData,
+         model->mAnimationFileDataSize);
+ 
++#if defined(MSCHARGED_AUTOMATIC_PREWARM)
++        sAutomaticPreparedFEModels.insert(model);
++        --AllocatorStackDepth;
++        AllocatorStack[AllocatorStackDepth] = 0;
++        CurrentAllocator = AllocatorStack[AllocatorStackDepth - 1];
++    }
++    if (!mscharged::platform::AutomaticGraphicsPipelinesReady())
++        return;
++    AllocatorStack[AllocatorStackDepth++] = &VirtualAllocator;
++    CurrentAllocator = &VirtualAllocator;
++    sAutomaticPreparedFEModels.erase(model);
++#endif
++
+     switch (model->mType)
+     {
+     case FE_MODEL_SKINNED:
+@@ -764,18 +777,6 @@ void FEModelManager::FinishLoadModel(FEModelHandle* handle)
+     }
+     }
+ 
+-#if defined(MSCHARGED_AUTOMATIC_PREWARM)
+-        sAutomaticPreparedFEModels.insert(model);
+-        --AllocatorStackDepth;
+-        AllocatorStack[AllocatorStackDepth] = 0;
+-        CurrentAllocator = AllocatorStack[AllocatorStackDepth - 1];
+-    }
+-    if (!mscharged::platform::AutomaticGraphicsPipelinesReady())
+-        return;
+-    AllocatorStack[AllocatorStackDepth++] = &VirtualAllocator;
+-    CurrentAllocator = &VirtualAllocator;
+-    sAutomaticPreparedFEModels.erase(model);
+-#endif
+     if (handle->mLoadedCallback != 0)
+     {
+         ((void (*)(FEModelHandle*, void*))handle->mLoadedCallback)(handle, handle->mLoadedCallbackData);

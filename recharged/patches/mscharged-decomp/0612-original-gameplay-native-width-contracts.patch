@@ -1,0 +1,1615 @@
+From: mscharged-port
+Subject: Compile the original gameplay providers with native width contracts
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+
+Temporary E13 compiler/ABI adaptations for the original match providers.
+Game behavior, requests and timing are unchanged.
+
+- Animation callback contexts: SAnim trigger callbacks (cSAnimCallback,
+  CharacterTriggerHandler, CharacterAnimTriggerCallback, AnimTagScript) and
+  pose-node callbacks (cPN_SAnimController playback-speed/synchronized-weight,
+  cPN_SingleAxisBlender, cPN_Feather) carry owner, pool-slot and stack-record
+  addresses in unsigned int words. Natively they use the existing
+  PoseCallbackAddressWord (patch 0224): pointer width on hosts, unsigned int
+  on console. Goalie's save-blend word keeps its original index-in-low-bits
+  packing with a carrier-width mask.
+- ODE: intP is pointer-sized for the obstack alignment arithmetic.
+- Retail emits the inline Desire::UnidentifiedVirtual7 (DesireDebug.inl) and
+  UnidentifiedFuzzyVariantData constructor (FuzzyVariantCollection.inl) out of
+  line in Fielder.cpp. Natively Desire.h and DesireUpdate.h include those
+  unchanged inline bodies, so every referencing vtable and caller has them.
+  Likewise the Desire units that call CallFielderFuzzyFunction include the
+  original inline FuzzyRuntimeCall.h natively.
+- PowerupBase::AwardPowerup reads the captain power-up through Wii offsets
+  0x11C/0x14; natively these are cCharacter::m_pCharacterInfo and
+  CharacterInfo::mCaptainPowerup.
+- GoalieActions instantiates a queued-event Function<bool> through header
+  inlines; natively it includes the original nlFunction.inl template bodies.
+- MWCC's double __fabs(double) intrinsic maps to std::fabs on a double.
+- C++ conformance MWCC accepted: `false` as the null AIContext constant, a
+  jump to `default:` past case-local initializations (scoped natively), and a
+  goto past an initialized local (declaration hoisted natively).
+- MegaBallIndicators reads the Wii remote/freestyle DPD records at Wii byte
+  offsets 0x1B0/0x1D0; natively these are WiiRemotePad::mDPDData and
+  WiiFreestylePad::mDPDData, the same members feDPD.cpp names.
+- WaluigiWall event owners and SHPause item contexts use the existing native
+  EventOwnerHandle and pointer-width integer context casts.
+- Animation trigger files (NLBT v1) are big-endian disc records: the
+  BinaryTriggerFile constructor first has the checked native transport convert
+  the header words and anim/trigger records of the completed load in place.
+  AnimTagScript's bytecode size keeps its Wii32 pointer-word subtraction and
+  its memcpy publishes the copy as completed serialized bytecode for the
+  original interpreter load.
+- MSL's stdlib.h inline _abs and the MWCC __declspec(section) placement of
+  PhysicsGoalie's runtime-initialised constant have native equivalents; a goto
+  past two PhysicsWorld locals is resolved by hoisting them natively.
+- NetworkSession's pause/resume event owner cells receive the connection
+  pointer from RegisterEventConnection; natively they are pointer-width, as a
+  u32 is on the Wii, so the store no longer overruns the paused-machine masks
+  that hold FixedUpdateTask's simulation.
+- cTeam::UpdateTeamAI sorts its four fielder pointers with the Wii element
+  size 4 (sizeof(cFielder*)); the native call uses the actual pointer size.
+- ModeledScreenTransition::LoadFromParser has no return statement (MWCC
+  returns an unspecified value; both callers discard it). Flowing off a
+  value-returning function is undefined in host C++, and GCC removed the
+  function exit so execution fell back into the parse loop, allocating pose
+  accumulators until MEM1 was exhausted. Natively it returns `this`.
+- GoalieSave::TriggerCallback matches the save-contact event 0xCF83E7CD as
+  (uEventID + 0x307C0000) == 0xE7CD, relying on the 32-bit unsigned long
+  wrapping. Natively unsigned long is 64 bits and the test never matched, so
+  every save kept milestone 2 and its duration at zero, all saves collapsed to
+  the start pose and the goalie's fail-save search returned null, crashing
+  Goalie::InitActionSave. Natively the sum is kept to 32 bits.
+- BitPacker::Pack sizes a field with (1 << i) & range for i up to 63. PowerPC
+  slw gives 0 for counts 32..63; an x86 int shift masks the count, so the size
+  exceeded 32 bits, nothing was packed and every key was 0. The joint-position
+  cache behind cCharacter::GetJointPositionFuture then returned its first entry
+  for every animation and time, and every goalie save shared one height.
+  Natively the test uses a 64-bit shift (range is below 2^31).
+
+Refreshed for decomp 9046e67a: TransitionSequence.cpp needs no change: upstream
+dropped its strtold.h include.
+
+diff --git a/include/Game/AI/Desire.h b/include/Game/AI/Desire.h
+index cafa094..f559c65 100644
+--- a/include/Game/AI/Desire.h
++++ b/include/Game/AI/Desire.h
+@@ -517,4 +517,10 @@ FuzzyVariantCollection* GetStateMachineParameters(shdStateMachine*);
+ float GetRunInDirectionMaxDistance(const DesireRunInDirection*);
+ float GetRunInDirectionDistanceTravelled(const DesireRunInDirection*);
+ 
++#if defined(MSCHARGED_NATIVE)
++// Retail emits this inline body out of line in Fielder.cpp; native vtables and
++// callers need it visible wherever the class is declared.
++#include "Game/AI/DesireDebug.inl"
++#endif
++
+ #endif // GAME_AI_DESIRE_H
+diff --git a/include/Game/AI/DesireUpdate.h b/include/Game/AI/DesireUpdate.h
+index 6599f55..93cdfb8 100644
+--- a/include/Game/AI/DesireUpdate.h
++++ b/include/Game/AI/DesireUpdate.h
+@@ -293,4 +293,10 @@ inline DesireUpdate& DesireUpdate::operator=(
+     return *this;
+ }
+ 
++#if defined(MSCHARGED_NATIVE)
++// Retail emits this inline body out of line in Fielder.cpp; native vtables and
++// callers need it visible wherever the class is declared.
++#include "Game/AI/FuzzyVariantCollection.inl"
++#endif
++
+ #endif // GAME_AI_DESIREUPDATE_H
+diff --git a/include/Game/AI/Fielder.h b/include/Game/AI/Fielder.h
+index 02bedbb..f7d7644 100644
+--- a/include/Game/AI/Fielder.h
++++ b/include/Game/AI/Fielder.h
+@@ -5,6 +5,7 @@
+ #include "Game/AI/Powerups.h"
+ #include "Game/AI/FielderAbility.h"
+ #include "Game/AI/FielderDesireTypes.h"
++#include "Game/PoseCallbackAddress.h"
+ 
+ enum ePenaltyType
+ {
+@@ -354,7 +355,7 @@ public:
+     void SetStrafeLeftStopAnimState();
+     void SetIdleAnimState();
+     void SetIdleWBAnimState();
+-    static void RunningSABcallback(unsigned int parameter, cPN_SingleAxisBlender* blender);
++    static void RunningSABcallback(PoseCallbackAddressWord parameter, cPN_SingleAxisBlender* blender);
+ 
+     void GetReceivePassBallContactOffset(nlVector3&, unsigned short, const LooseBallContactAnimInfo*);
+     PlayerTweaks* GetTweaks() const;
+diff --git a/include/Game/AI/Variant.h b/include/Game/AI/Variant.h
+index 25d1259..1dbe364 100644
+--- a/include/Game/AI/Variant.h
++++ b/include/Game/AI/Variant.h
+@@ -216,4 +216,10 @@ public:
+ 
+ extern Variant gvNotSet;
+ 
++#ifdef MSCHARGED_NATIVE
++// MWCC kept weak out-of-line copies of these original inline definitions in the
++// Matching units that include them; native consumers need the definitions.
++#include "Game/AI/Variant.inl"
++#endif
++
+ #endif // _VARIANT_H_
+diff --git a/include/Game/BitPacker.h b/include/Game/BitPacker.h
+index 40f6a42..5ff44ee 100644
+--- a/include/Game/BitPacker.h
++++ b/include/Game/BitPacker.h
+@@ -23,7 +23,13 @@ public:
+         unsigned int bits = 0;
+         for (i = 0; i < 64; ++i)
+         {
++#if defined(MSCHARGED_NATIVE)
++            // PowerPC slw gives 0 for shift counts 32..63; an x86 int shift
++            // masks the count, so bit i - 32 would be tested again.
++            if ((1ull << i) & range)
++#else
+             if ((1 << i) & range)
++#endif
+                 bits = i + 1;
+         }
+         if (bits + mBitCount < 32)
+diff --git a/include/Game/Character.h b/include/Game/Character.h
+index 37bf057..60e4c50 100644
+--- a/include/Game/Character.h
++++ b/include/Game/Character.h
+@@ -6,6 +6,7 @@
+ #include "NL/nlAVLTree.h"
+ #include "NL/nlTimer.h"
+ #include "types.h"
++#include "Game/PoseCallbackAddress.h"
+ 
+ class Blinker;
+ class BlurHandler;
+@@ -198,10 +199,10 @@ public:
+     cPN_SAnimController* NewAnimController(int animID, bool bRestartCyclic,
+         bool bForceMirrorSwap,
+         void (*funcPlaybackSpeedCallback)(
+-            unsigned int, cPN_SAnimController*),
+-        unsigned int nPlaybackSpeedCallbackParam);
++            PoseCallbackAddressWord, cPN_SAnimController*),
++        PoseCallbackAddressWord nPlaybackSpeedCallbackParam);
+     bool ShouldStartCrossBlend(int animID);
+-    static void MatchAnimSpeedToCharacterSpeed(unsigned int nParam,
++    static void MatchAnimSpeedToCharacterSpeed(PoseCallbackAddressWord nParam,
+         cPN_SAnimController* pController);
+ 
+     void UpdateMovementState(float fDeltaT);
+diff --git a/include/Game/CharacterTemplate.h b/include/Game/CharacterTemplate.h
+index 55098af..681a068 100644
+--- a/include/Game/CharacterTemplate.h
++++ b/include/Game/CharacterTemplate.h
+@@ -3,6 +3,7 @@
+ 
+ #include "Game/Character.h"
+ #include "Game/Inventory.h"
++#include "Game/PoseCallbackAddress.h"
+ 
+ class AnimRetargetList;
+ class CharacterPhysicsData;
+@@ -56,7 +57,7 @@ struct tCharacterTemplateInfo
+     /* 0x14 */ const char* szTextureFilename;
+     /* 0x18 */ const char* szAlternateTextureFilename;
+     /* 0x1C */ const char* szTriggerFilename;
+-    /* 0x20 */ void (*pTriggerCallback)(cSAnim*, unsigned int);
++    /* 0x20 */ void (*pTriggerCallback)(cSAnim*, PoseCallbackAddressWord);
+     /* 0x24 */ const char* szHierarchyFilename;
+     /* 0x28 */ const char* szHierarchy;
+     /* 0x2C */ const AnimProperties* pAnimProperties;
+diff --git a/include/Game/CharacterTriggers.h b/include/Game/CharacterTriggers.h
+index 155ae76..09a0344 100644
+--- a/include/Game/CharacterTriggers.h
++++ b/include/Game/CharacterTriggers.h
+@@ -1,6 +1,8 @@
+ #ifndef GAME_CHARACTERTRIGGERS_H
+ #define GAME_CHARACTERTRIGGERS_H
+ 
++#include "Game/PoseCallbackAddress.h"
++
+ enum eBallShotEffectType
+ {
+     BALL_EFFECT_S2S_SUPER_SHOT = 0,
+@@ -27,7 +29,7 @@ class EmissionController;
+ class cSAnim;
+ class EffectsGroup;
+ 
+-void CharacterTriggerHandler(cSAnim* pAnim, unsigned int uParam);
++void CharacterTriggerHandler(cSAnim* pAnim, PoseCallbackAddressWord uParam);
+ void GetAnimTriggerInfo(cCharacter* pCharacter, int animID,
+     bool (*pInfoCallback)(float, float, unsigned long, float, void*), void* pUserData);
+ void EmitGoalieCatch(cPlayer* pPlayer, const char* szEffectName, bool bDoRumble);
+diff --git a/include/Game/FE/fePresentation.h b/include/Game/FE/fePresentation.h
+index 16e1278..ff0190f 100644
+--- a/include/Game/FE/fePresentation.h
++++ b/include/Game/FE/fePresentation.h
+@@ -18,4 +18,10 @@ public:
+     /* 0x08 */ f32 m_fadeDuration;
+ }; // size 0x0C
+ 
++#ifdef MSCHARGED_NATIVE
++// MWCC kept weak out-of-line copies of these original inline definitions in the
++// Matching units that include them; native consumers need the definitions.
++#include "Game/FE/fePresentation.inl"
++#endif
++
+ #endif // GAME_FE_PRESENTATION_H
+diff --git a/include/Game/FE/tlInstance.h b/include/Game/FE/tlInstance.h
+index cb4b34e..f5cd608 100644
+--- a/include/Game/FE/tlInstance.h
++++ b/include/Game/FE/tlInstance.h
+@@ -71,4 +71,10 @@ private:
+ };
+ 
+ 
++#ifdef MSCHARGED_NATIVE
++// MWCC kept weak out-of-line copies of these original inline definitions in the
++// Matching units that include them; native consumers need the definitions.
++#include "Game/FE/tlInstance.inl"
++#endif
++
+ #endif // _TLINSTANCE_H_
+diff --git a/include/Game/Goalie.h b/include/Game/Goalie.h
+index 60b0edc..75d29c0 100644
+--- a/include/Game/Goalie.h
++++ b/include/Game/Goalie.h
+@@ -7,6 +7,7 @@
+ #include "Game/Player.h"
+ #include "NL/nlMath.h"
+ #include "NL/nlTimer.h"
++#include "Game/PoseCallbackAddress.h"
+ 
+ class AnimRetargetList;
+ class GoalieTweaks;
+@@ -133,7 +134,7 @@ public:
+ 
+     void SetGoalieAction(eGoalieActionState newGoalieState, int newSubstate);
+     static void SaveBlendCallback(
+-        unsigned int nParam, cPN_SAnimController* pAnimCtrl);
++        PoseCallbackAddressWord nParam, cPN_SAnimController* pAnimCtrl);
+     cPoseNode* SetupBlender(bool bPrimary, const float* fStartPercent,
+         int nMainAnimID, int nMilestone);
+     void PlayBlendedAnims(
+@@ -296,15 +297,15 @@ public:
+     void InitActionDazed(bool bParam);
+     void InitMegaStrikeUserControl();
+     static void MoveDirectionCB(
+-        unsigned int nParam, cPN_SingleAxisBlender* blender);
++        PoseCallbackAddressWord nParam, cPN_SingleAxisBlender* blender);
+     static void MoveWeightCB(
+-        unsigned int nParam, cPN_SingleAxisBlender* blender);
++        PoseCallbackAddressWord nParam, cPN_SingleAxisBlender* blender);
+     static void StrafeSynchronizedSpeedCallback(
+-        unsigned int nParam, cPN_SAnimController* controller);
++        PoseCallbackAddressWord nParam, cPN_SAnimController* controller);
+     static void RunWeightCB(
+-        unsigned int nParam, cPN_SingleAxisBlender* blender);
++        PoseCallbackAddressWord nParam, cPN_SingleAxisBlender* blender);
+     static void RunSynchronizedSpeedCallback(
+-        unsigned int nParam, cPN_SAnimController* controller);
++        PoseCallbackAddressWord nParam, cPN_SAnimController* controller);
+     void StartRunBlend();
+     void ActionMoveWB(float fDeltaT);
+     void ActionMove(float deltaTime);
+diff --git a/include/Game/NetworkSession.h b/include/Game/NetworkSession.h
+index c34dade..6e73127 100644
+--- a/include/Game/NetworkSession.h
++++ b/include/Game/NetworkSession.h
+@@ -606,8 +606,16 @@ public:
+     /* 0x2458 */ NetworkLobby* mLobby;
+     /* 0x245C */ NetworkStatsReporter* mStatsReporter;
+     /* 0x2460 */ NetworkRanking* mRankingReporter;
++#if defined(MSCHARGED_NATIVE)
++    // RegisterEventConnection stores the connection pointer in each owner cell
++    // (a u32 holds it on the Wii); native cells must be pointer-width or the
++    // store overruns mPauseRequestMachineMask/mPausedMachineMask.
++    struct EventConnection* mPauseEventOwner;
++    struct EventConnection* mResumingEventOwner;
++#else
+     /* 0x2464 */ u32 mPauseEventOwner;
+     /* 0x2468 */ u32 mResumingEventOwner;
++#endif
+     /* 0x246C */ u8 mPauseRequestMachineMask;
+     /* 0x246D */ u8 mPausedMachineMask;
+     /* 0x246E */ u8 mMachineLoadedGame[4];
+diff --git a/include/Game/Player.h b/include/Game/Player.h
+index 632662f..e41d28e 100644
+--- a/include/Game/Player.h
++++ b/include/Game/Player.h
+@@ -185,7 +185,7 @@ public:
+     bool IsCharacterInAir(float fParam) const;
+     cPN_SingleAxisBlender* CreateSingleAxisBlender(
+         const int* pSABAnims, int nNumSABAnims, int nPrimaryAnim,
+-        void (*fWeightCB)(unsigned int, cPN_SingleAxisBlender*),
++        void (*fWeightCB)(PoseCallbackAddressWord, cPN_SingleAxisBlender*),
+         float fWeightSeek, cPN_SAnimController* pSynchingController,
+         float fInitialWeight);
+ 
+diff --git a/include/Game/SAnim.h b/include/Game/SAnim.h
+index 850822f..74f6154 100644
+--- a/include/Game/SAnim.h
++++ b/include/Game/SAnim.h
+@@ -8,6 +8,7 @@
+ #include "NL/nlMath.h"
+ #include "NL/nlChunk.h"
+ #include "types.h"
++#include "Game/PoseCallbackAddress.h"
+ 
+ class cPoseAccumulator;
+ class cSAnim;
+@@ -25,8 +26,8 @@ class cSAnimCallback
+ {
+ public:
+     float m_fTime;
+-    unsigned int m_nParam1;
+-    void (*m_funcCallback)(cSAnim*, unsigned int);
++    PoseCallbackAddressWord m_nParam1;
++    void (*m_funcCallback)(cSAnim*, PoseCallbackAddressWord);
+     cSAnimCallback* next;
+ };
+ 
+@@ -98,11 +99,11 @@ public:
+     void GetRootTrans(float time, nlVector3* rootTranslation) const;
+     bool GetChannelWeight(int channel, float time, float* weight) const;
+ #ifdef MSCHARGED_DIAGNOSTIC_SKELETON
+-    void CreateCallback(float fTime, unsigned int nParam1,
+-        void (*funcCallback)(cSAnim*, unsigned int)) = delete;
++    void CreateCallback(float fTime, PoseCallbackAddressWord nParam1,
++        void (*funcCallback)(cSAnim*, PoseCallbackAddressWord)) = delete;
+ #else
+-    void CreateCallback(float fTime, unsigned int nParam1,
+-        void (*funcCallback)(cSAnim*, unsigned int));
++    void CreateCallback(float fTime, PoseCallbackAddressWord nParam1,
++        void (*funcCallback)(cSAnim*, PoseCallbackAddressWord));
+ #endif
+     float GetMorphWeight(int channel, float time) const;
+ 
+diff --git a/include/Game/SAnim/pnFeather.h b/include/Game/SAnim/pnFeather.h
+index e716230..11d55e0 100644
+--- a/include/Game/SAnim/pnFeather.h
++++ b/include/Game/SAnim/pnFeather.h
+@@ -8,6 +8,7 @@
+ #include "Game/PoseNode.h"
+ #include "Game/SHierarchy.h"
+ #include "NL/nlSlotPool.h"
++#include "Game/PoseCallbackAddress.h"
+ 
+ enum eFeatherBlendMode
+ {
+@@ -21,8 +22,8 @@ public:
+     cPN_Feather() { }
+     cPN_Feather(
+         cSHierarchy* hierarchy,
+-        void (*callback)(unsigned int, cPN_Feather*),
+-        unsigned int callbackParam);
++        void (*callback)(PoseCallbackAddressWord, cPN_Feather*),
++        PoseCallbackAddressWord callbackParam);
+     virtual ~cPN_Feather();
+     virtual void Evaluate(
+         int nodeIndex, float weight, cPoseAccumulator* accumulator) const;
+@@ -72,8 +73,8 @@ public:
+ 
+     float* m_pFeatherWeights;
+     float m_fBlendTime;
+-    void (*m_fWeightTableCallback)(unsigned int, cPN_Feather*);
+-    unsigned int m_nCallbackParam1;
++    void (*m_fWeightTableCallback)(PoseCallbackAddressWord, cPN_Feather*);
++    PoseCallbackAddressWord m_nCallbackParam1;
+     float m_fBlendDuration;
+     cSHierarchy* m_pBaseHierarchy;
+     eFeatherBlendMode m_eFeatherBlendMode;
+diff --git a/include/Game/SAnim/pnSAnimController.h b/include/Game/SAnim/pnSAnimController.h
+index fe537e9..1f82077 100644
+--- a/include/Game/SAnim/pnSAnimController.h
++++ b/include/Game/SAnim/pnSAnimController.h
+@@ -11,6 +11,7 @@
+ #if defined(MSCHARGED_NATIVE) && defined(MSCHARGED_GAME_MODULE)
+ #include "platform/sanim_replay_projection.h"
+ #include "platform/retarget_replay_projection.h"
++#include "Game/PoseCallbackAddress.h"
+ #endif
+ 
+ class cPN_SAnimController : public cPoseNode
+@@ -24,8 +25,8 @@ public:
+     }
+     cPN_SAnimController(cSAnim* anim, const AnimRetarget* retarget,
+         ePlayMode playMode,
+-        void (*playbackSpeedCallback)(unsigned int, cPN_SAnimController*),
+-        unsigned int playbackSpeedCallbackParam, bool mirror);
++        void (*playbackSpeedCallback)(PoseCallbackAddressWord, cPN_SAnimController*),
++        PoseCallbackAddressWord playbackSpeedCallbackParam, bool mirror);
+     virtual ~cPN_SAnimController()
+     {
+     }
+@@ -150,13 +151,13 @@ public:
+     unsigned int m_bIgnoreTriggers : 1;
+     mutable unsigned int m_bNegativeTriggerProcessed : 1;
+     unsigned int m_bLooped : 1;
+-    void (*m_pPlaybackSpeedCallback)(unsigned int, cPN_SAnimController*);
+-    unsigned int m_nPlaybackSpeedCallbackParam;
++    void (*m_pPlaybackSpeedCallback)(PoseCallbackAddressWord, cPN_SAnimController*);
++    PoseCallbackAddressWord m_nPlaybackSpeedCallbackParam;
+     float m_fPlaybackSpeedScale;
+     cPN_SAnimController* m_pSynchronizedController;
+     void (*m_pSynchronizedWeightCallback)(
+-        unsigned int, cPN_SAnimController*);
+-    unsigned int m_nSynchronizedWeightCallbackParam;
++        PoseCallbackAddressWord, cPN_SAnimController*);
++    PoseCallbackAddressWord m_nSynchronizedWeightCallbackParam;
+     float m_fSynchronizedWeight;
+ 
+     static SlotPool<cPN_SAnimController> m_SAnimControllerSlotPool;
+diff --git a/include/Game/SAnim/pnSingleAxisBlender.h b/include/Game/SAnim/pnSingleAxisBlender.h
+index 2bdc924..de9a6a5 100644
+--- a/include/Game/SAnim/pnSingleAxisBlender.h
++++ b/include/Game/SAnim/pnSingleAxisBlender.h
+@@ -7,14 +7,15 @@
+ 
+ #include "Game/PoseNode.h"
+ #include "NL/nlSlotPool.h"
++#include "Game/PoseCallbackAddress.h"
+ 
+ class cPN_SingleAxisBlender : public cPoseNode
+ {
+ public:
+     cPN_SingleAxisBlender() { }
+     cPN_SingleAxisBlender(int numChildren,
+-        void (*callback)(unsigned int, cPN_SingleAxisBlender*),
+-        unsigned int callbackParam, float weightSeek);
++        void (*callback)(PoseCallbackAddressWord, cPN_SingleAxisBlender*),
++        PoseCallbackAddressWord callbackParam, float weightSeek);
+     virtual ~cPN_SingleAxisBlender()
+     {
+     }
+@@ -54,8 +55,8 @@ public:
+     }
+ 
+     float m_fSmoothedWeight;
+-    void (*m_fWeightCallback)(unsigned int, cPN_SingleAxisBlender*);
+-    unsigned int m_nCallbackParam;
++    void (*m_fWeightCallback)(PoseCallbackAddressWord, cPN_SingleAxisBlender*);
++    PoseCallbackAddressWord m_nCallbackParam;
+     float m_fDesiredWeight;
+     float m_fWeightSeek;
+ 
+diff --git a/include/Game/TerrainTweakValue.h b/include/Game/TerrainTweakValue.h
+index 9bcc1e0..6c0c1bd 100644
+--- a/include/Game/TerrainTweakValue.h
++++ b/include/Game/TerrainTweakValue.h
+@@ -2,6 +2,9 @@
+ #define GAME_TERRAIN_TWEAK_VALUE_H
+ 
+ #include "Game/TweakRegistry.h"
++#ifdef MSCHARGED_NATIVE
++#include "platform/tweak_storage.h"
++#endif
+ 
+ class TerrainTweakValueBase : public TweakValueBase
+ {
+@@ -14,7 +17,13 @@ public:
+ 
+         if (IsTweakRegistryInitialized() == 0)
+         {
++#ifdef MSCHARGED_DIAGNOSTIC_TWEAKS
++            void* entry = mscharged::AllocatePendingTweak();
++#elif defined(MSCHARGED_NATIVE)
++            void* entry = mscharged::AllocateNativeTweakPending();
++#else
+             void* entry = nlMalloc(0x18, 8, true);
++#endif
+             if (entry != 0)
+             {
+                 QueueTweakValue((TweakPendingValue*)entry, this, category);
+diff --git a/include/Game/Triggers/AnimTagScript.h b/include/Game/Triggers/AnimTagScript.h
+index ca23436..134c2ba 100644
+--- a/include/Game/Triggers/AnimTagScript.h
++++ b/include/Game/Triggers/AnimTagScript.h
+@@ -3,6 +3,7 @@
+ 
+ #include "Game/InterpreterCore.h"
+ #include "NL/nlSlotPool.h"
++#include "Game/PoseCallbackAddress.h"
+ 
+ class AnimTagScriptInterpreter;
+ class BinaryTriggerFile;
+@@ -43,7 +44,7 @@ public:
+     virtual void DoFunctionCall(unsigned int) = 0;
+     virtual void TriggerFired(cSAnim*, unsigned long) { }
+ 
+-    static void AnimControllerCB(cSAnim* arg0, unsigned int ref)
++    static void AnimControllerCB(cSAnim* arg0, PoseCallbackAddressWord ref)
+     {
+         AnimTagCBInfo* pInfo = (AnimTagCBInfo*)ref;
+         unsigned long address = pInfo->ScriptInfo.ScriptFuncOffset;
+diff --git a/include/Game/WorldTriggers.h b/include/Game/WorldTriggers.h
+index fd6e5f0..0ccd152 100644
+--- a/include/Game/WorldTriggers.h
++++ b/include/Game/WorldTriggers.h
+@@ -2,10 +2,11 @@
+ #define GAME_WORLD_TRIGGERS_H
+ 
+ #include "NL/nlMath.h"
++#include "Game/PoseCallbackAddress.h"
+ 
+ class cSAnim;
+ 
+-void CharacterAnimTriggerCallback(cSAnim* anim, unsigned int uParam);
++void CharacterAnimTriggerCallback(cSAnim* anim, PoseCallbackAddressWord uParam);
+ void EmitCameraFlash(const nlVector3& position, void* flyingCamera = 0);
+ 
+ #endif // GAME_WORLD_TRIGGERS_H
+diff --git a/include/NL/nlMath.h b/include/NL/nlMath.h
+index 0201982..8703a25 100644
+--- a/include/NL/nlMath.h
++++ b/include/NL/nlMath.h
+@@ -626,5 +626,10 @@ unsigned short nlAbsAngle(short);
+ int nlAbsInt(int);
+ 
+ void nlMakeQuatX(nlQuaternion& out, unsigned short angle);
++#ifdef MSCHARGED_NATIVE
++// MWCC kept weak out-of-line copies of these original inline definitions in the
++// Matching units that include them; native consumers need the definitions.
++#include "NL/nlMath.inl"
++#endif
+ 
+ #endif
+diff --git a/include/ode/config.h b/include/ode/config.h
+index 7e9d57d..4d6d761 100644
+--- a/include/ode/config.h
++++ b/include/ode/config.h
+@@ -13,7 +13,12 @@ typedef short int16;
+ typedef unsigned short uint16;
+ typedef char int8;
+ typedef unsigned char uint8;
++#if defined(MSCHARGED_NATIVE)
++// Native obstack arena alignment arithmetic needs host pointer width.
++typedef __UINTPTR_TYPE__ intP;
++#else
+ typedef uint32 intP;
++#endif
+ #if defined(MSCHARGED_NATIVE)
+ #include <stddef.h>
+ #else
+diff --git a/include/ode/error.h b/include/ode/error.h
+index a89364a..ce0734d 100644
+--- a/include/ode/error.h
++++ b/include/ode/error.h
+@@ -6,6 +6,9 @@
+ #ifndef ODE_ERROR_H
+ #define ODE_ERROR_H
+ 
++#if defined(MSCHARGED_NATIVE)
++#include <stdarg.h>
++#else
+ typedef struct __va_list_struct
+ {
+     char gpr;
+@@ -20,6 +23,7 @@ typedef __va_list va_list;
+ extern void __builtin_va_info(void*);
+ #define va_start(ap, fmt) ((void)fmt, __builtin_va_info(&ap))
+ #define va_end(ap)        ((void)0)
++#endif
+ 
+ #ifdef __cplusplus
+ extern "C"
+diff --git a/src/Game/AI/DesireMark.cpp b/src/Game/AI/DesireMark.cpp
+index c10fa99..fb879d2 100644
+--- a/src/Game/AI/DesireMark.cpp
++++ b/src/Game/AI/DesireMark.cpp
+@@ -17,6 +17,10 @@
+ #include "NL/nlString.h"
+ 
+ #include "Game/SharedStaticStorage.h"
++#if defined(MSCHARGED_NATIVE)
++// Retail emits these inline calls out of line in Fielder.cpp.
++#include "Game/AI/FuzzyRuntimeCall.h"
++#endif
+ 
+ DesireUpdate EvaluateFielderFuzzyFunction(void*, cFielder*, const char*);
+ 
+diff --git a/src/Game/AI/DesireMegaStrike.cpp b/src/Game/AI/DesireMegaStrike.cpp
+index 9753433..3433b86 100644
+--- a/src/Game/AI/DesireMegaStrike.cpp
++++ b/src/Game/AI/DesireMegaStrike.cpp
+@@ -17,6 +17,13 @@
+ #include <stdlib.h>
+ 
+ #include "Game/SharedStaticStorage.h"
++#if defined(MSCHARGED_NATIVE)
++// MSL stdlib.h inline _abs, which host C libraries do not provide.
++static inline int _abs(int __x)
++{
++    return __x > 0 ? __x : -__x;
++}
++#endif
+ 
+ bool gMegaStrikeUsePassButton;
+ bool gMegaStrikeInvincible;
+diff --git a/src/Game/AI/DesirePass.cpp b/src/Game/AI/DesirePass.cpp
+index 29f8ff9..53b8fcb 100644
+--- a/src/Game/AI/DesirePass.cpp
++++ b/src/Game/AI/DesirePass.cpp
+@@ -16,6 +16,10 @@
+ #include "NL/nlMemory.h"
+ 
+ #include "Game/SharedStaticStorage.h"
++#if defined(MSCHARGED_NATIVE)
++// Retail emits these inline calls out of line in Fielder.cpp.
++#include "Game/AI/FuzzyRuntimeCall.h"
++#endif
+ 
+ static bool sDebugPassSpaceSearch;
+ const nlVector3 sStationaryTargetVelocity = { 0.0f, 0.0f, 0.0f };
+diff --git a/src/Game/AI/DesireShoot.cpp b/src/Game/AI/DesireShoot.cpp
+index 456c91c..66b3124 100644
+--- a/src/Game/AI/DesireShoot.cpp
++++ b/src/Game/AI/DesireShoot.cpp
+@@ -19,6 +19,10 @@
+ #include <stddef.h>
+ 
+ #include "Game/SharedStaticStorage.h"
++#if defined(MSCHARGED_NATIVE)
++// MWCC intrinsic double __fabs(double), the PowerPC fabs instruction.
++#define __fabs(value) __builtin_fabs(static_cast<double>(value))
++#endif
+ 
+ static float sWindupShotTimeLimitMargin = 0.5f;
+ static unsigned short sDesireWindupShotType = 0xFFFF;
+diff --git a/src/Game/AI/DesireSuperPower.cpp b/src/Game/AI/DesireSuperPower.cpp
+index ecea776..62cae5f 100644
+--- a/src/Game/AI/DesireSuperPower.cpp
++++ b/src/Game/AI/DesireSuperPower.cpp
+@@ -48,6 +48,10 @@
+ #include "Game/Audio/AudioResourceRuntime.h"
+ #include "Game/EventRegistry.h"
+ #include "NL/nlFunction.inl"
++#if defined(MSCHARGED_NATIVE)
++// Retail emits these inline calls out of line in Fielder.cpp.
++#include "Game/AI/FuzzyRuntimeCall.h"
++#endif
+ 
+ int ChooseRunDirection(cFielder*, const unsigned short*, int,
+     const nlVector2*, float*);
+diff --git a/src/Game/AI/DesireUsePowerup.cpp b/src/Game/AI/DesireUsePowerup.cpp
+index 2998539..69d162b 100644
+--- a/src/Game/AI/DesireUsePowerup.cpp
++++ b/src/Game/AI/DesireUsePowerup.cpp
+@@ -19,6 +19,10 @@
+ #include "Game/Team.h"
+ #include <stddef.h>
+ #include "Game/SharedStaticStorage.h"
++#if defined(MSCHARGED_NATIVE)
++// Retail emits these inline calls out of line in Fielder.cpp.
++#include "Game/AI/FuzzyRuntimeCall.h"
++#endif
+ 
+ static unsigned short sDesireUsePowerupType = 0xFFFF;
+ #pragma explicit_zero_data on
+diff --git a/src/Game/AI/Fielder.cpp b/src/Game/AI/Fielder.cpp
+index ae8d55e..31a8ad5 100644
+--- a/src/Game/AI/Fielder.cpp
++++ b/src/Game/AI/Fielder.cpp
+@@ -4715,7 +4715,7 @@ void cFielder::SetIdleWBAnimState()
+         GetRunWBAccel(tweaks), GetRunWBDecel(tweaks));
+ }
+ 
+-void cFielder::RunningSABcallback(unsigned int parameter, cPN_SingleAxisBlender* blender)
++void cFielder::RunningSABcallback(PoseCallbackAddressWord parameter, cPN_SingleAxisBlender* blender)
+ {
+     cFielder* fielder = (cFielder*)parameter;
+     if (fielder->m_eAnimID == 4 || fielder->m_eAnimID == 9 || fielder->m_eAnimID == 0x14)
+diff --git a/src/Game/AI/FielderDesireMachine.cpp b/src/Game/AI/FielderDesireMachine.cpp
+index 90193b2..53a6c00 100644
+--- a/src/Game/AI/FielderDesireMachine.cpp
++++ b/src/Game/AI/FielderDesireMachine.cpp
+@@ -51,7 +51,11 @@ inline cFielder* FielderDesireMachine::GetFielder() const
+  * Offset/Address/Size: 0x0 | 0x800D4E2C | size: 0x4C
+  */
+ FielderDesireMachine::FielderDesireMachine()
++#if defined(MSCHARGED_NATIVE)
++    : ScriptMachine(36, true, 0, 0)
++#else
+     : ScriptMachine(36, true, false, 0)
++#endif
+ {
+ }
+ 
+diff --git a/src/Game/AI/GoalieActions.cpp b/src/Game/AI/GoalieActions.cpp
+index ec384c0..be2e9e9 100644
+--- a/src/Game/AI/GoalieActions.cpp
++++ b/src/Game/AI/GoalieActions.cpp
+@@ -67,6 +67,10 @@
+ #include "math.h"
+ #include "Game/SharedStaticStorage.h"
+ #include "Game/Audio/RegistryPools.h"
++#if defined(MSCHARGED_NATIVE)
++// Header inlines reached here instantiate the original callable templates.
++#include "NL/nlFunction.inl"
++#endif
+ 
+ static const nlVector3 v3Zero = { 0.0f, 0.0f, 0.0f };
+ static int gOffplayDejected[5] = { 0x99, 0x9A, 0x9B, 0x9C, 0x9D };
+@@ -2008,7 +2012,7 @@ void Goalie::ActionMegaStrike(float deltaTime)
+ }
+ 
+ void Goalie::MoveDirectionCB(
+-    unsigned int nParam, cPN_SingleAxisBlender* blender)
++    PoseCallbackAddressWord nParam, cPN_SingleAxisBlender* blender)
+ {
+     Goalie* pGoalie = (Goalie*)nParam;
+     float result = 0.0f;
+@@ -2020,7 +2024,7 @@ void Goalie::MoveDirectionCB(
+ }
+ 
+ void Goalie::MoveWeightCB(
+-    unsigned int nParam, cPN_SingleAxisBlender* blender)
++    PoseCallbackAddressWord nParam, cPN_SingleAxisBlender* blender)
+ {
+     Goalie* pGoalie = (Goalie*)nParam;
+     blender->m_fDesiredWeight
+@@ -2028,7 +2032,7 @@ void Goalie::MoveWeightCB(
+ }
+ 
+ void Goalie::StrafeSynchronizedSpeedCallback(
+-    unsigned int nParam, cPN_SAnimController* controller)
++    PoseCallbackAddressWord nParam, cPN_SAnimController* controller)
+ {
+     Goalie* pGoalie = (Goalie*)nParam;
+     controller->m_fPlaybackSpeedScale = pGoalie->mfSpeedScale;
+@@ -2432,7 +2436,7 @@ void Goalie::ActionMove(float deltaTime)
+ }
+ 
+ void Goalie::RunWeightCB(
+-    unsigned int nParam, cPN_SingleAxisBlender* blender)
++    PoseCallbackAddressWord nParam, cPN_SingleAxisBlender* blender)
+ {
+     const Goalie* pGoalie = (Goalie*)nParam;
+ 
+@@ -2464,7 +2468,7 @@ void Goalie::RunWeightCB(
+ }
+ 
+ void Goalie::RunSynchronizedSpeedCallback(
+-    unsigned int nParam, cPN_SAnimController* controller)
++    PoseCallbackAddressWord nParam, cPN_SAnimController* controller)
+ {
+     Goalie* pGoalie = (Goalie*)nParam;
+     GoalieTweaks* pTweaks = (GoalieTweaks*)pGoalie->m_pTweaks;
+@@ -2494,7 +2498,7 @@ void Goalie::StartRunBlend()
+             pCtrlr->m_fSynchronizedWeight = 0.0f;
+             pCtrlr->m_pPlaybackSpeedCallback = RunSynchronizedSpeedCallback;
+             pCtrlr->m_nPlaybackSpeedCallbackParam
+-                = (unsigned int)this;
++                = (PoseCallbackAddressWord)this;
+         }
+         else
+         {
+@@ -4256,6 +4260,9 @@ void Goalie::ActionPursueDeke(float fDeltaT)
+         {
+         case 1:
+         case 2:
++#if defined(MSCHARGED_NATIVE)
++        {
++#endif
+             if (mpTarget->m_eActionState != ACTION_DEKE)
+             {
+                 break;
+@@ -4278,6 +4285,9 @@ void Goalie::ActionPursueDeke(float fDeltaT)
+                 mPursueDekeType = 0;
+             }
+             break;
++#if defined(MSCHARGED_NATIVE)
++        }
++#endif
+ 
+         default:
+             break;
+diff --git a/src/Game/AI/GoalieSave.cpp b/src/Game/AI/GoalieSave.cpp
+index 49dc2ee..b19116b 100644
+--- a/src/Game/AI/GoalieSave.cpp
++++ b/src/Game/AI/GoalieSave.cpp
+@@ -282,8 +282,15 @@ void GoalieSave::InitData(Goalie* pGoalie)
+     }
+ 
+     muNumSaveEntries = 0x58;
++#if defined(MSCHARGED_NATIVE)
++    // Wii 0x2C10 = 0x10 cookie + 0x58 * sizeof(SaveData) (0x80); native
++    // SaveData holds host-width pointers.
++    mpSaveTable = (SaveData*)__construct_new_array(
++        nlMalloc(0x10 + 0x58 * sizeof(SaveData), 8, false), 0, 0, sizeof(SaveData), 0x58);
++#else
+     mpSaveTable = (SaveData*)__construct_new_array(
+         nlMalloc(0x2C10, 8, false), 0, 0, 0x80, 0x58);
++#endif
+ 
+     muLobCatchIndexStart = 0;
+     muLobCatchCount = 0;
+@@ -339,6 +346,9 @@ void GoalieSave::InitData(Goalie* pGoalie)
+     }
+ 
+     muNumPositionEntries = 6;
++#if defined(MSCHARGED_NATIVE)
++    static_assert(sizeof(SavePositionData) == 0x10, "Wii SavePositionData table stride");
++#endif
+     mpPositionTable = (SavePositionData*)__construct_new_array(
+         nlMalloc(0x70, 8, false), 0, 0, 0x10, 6);
+ 
+@@ -1219,7 +1229,13 @@ bool GoalieSave::TriggerCallback(float fTime, float fDuration,
+ {
+     SaveData* pSaveData = (SaveData*)pUserData;
+ 
++#if defined(MSCHARGED_NATIVE)
++    // This test relies on the 32-bit Wii unsigned long wrapping (event
++    // 0xCF83E7CD); natively the sum is kept to 32 bits.
++    if ((u32)(uEventID + 0x307C0000) == 0xE7CD)
++#else
+     if ((uEventID + 0x307C0000) == 0xE7CD)
++#endif
+     {
+         pSaveData->mfMilestonePercent[2] = fTime;
+         pSaveData->mfDuration = fDuration;
+diff --git a/src/Game/AI/Powerups.cpp b/src/Game/AI/Powerups.cpp
+index 4460a72..59092c6 100644
+--- a/src/Game/AI/Powerups.cpp
++++ b/src/Game/AI/Powerups.cpp
+@@ -38,6 +38,9 @@
+ #include "Game/Render/StadiumLoading.h"
+ #include "Game/SharedStaticStorage.h"
+ #include "Game/Audio/RegistryPools.h"
++#if defined(MSCHARGED_NATIVE)
++#include "Game/DB/CharacterInfo.h"
++#endif
+ 
+ void UpdateBobombEmitter(EmissionController&);
+ 
+@@ -1378,8 +1381,14 @@ int PowerupBase::AwardPowerup(cTeam* pTeam, cFielder* pFielder, bool)
+         if (!pTeam->HasCaptainPowerup()
+             && pTeam->GetCaptain()->IsShattered() != 1)
+         {
++#if defined(MSCHARGED_NATIVE)
++            // Wii 0x11C is cCharacter::m_pCharacterInfo and its Wii 0x14 is
++            // CharacterInfo::mCaptainPowerup (the captain's power-up).
++            powerUpType = (ePowerUpType)pTeam->GetCaptain()->m_pCharacterInfo->mCaptainPowerup;
++#else
+             powerUpType = *(ePowerUpType*)(
+                 *(u8**)((u8*)pTeam->GetCaptain() + 0x11C) + 0x14);
++#endif
+         }
+         break;
+     default:
+@@ -1408,8 +1417,12 @@ int PowerupBase::AwardPowerup(cTeam* pTeam, cFielder* pFielder, bool)
+     }
+     else if (nChance < nChanceForCaptainPowerup)
+     {
++#if defined(MSCHARGED_NATIVE)
++        powerUpType = (ePowerUpType)pTeam->GetCaptain()->m_pCharacterInfo->mCaptainPowerup;
++#else
+         powerUpType = *(ePowerUpType*)(
+             *(u8**)((u8*)pTeam->GetCaptain() + 0x11C) + 0x14);
++#endif
+     }
+     else if (nChance < nChanceForSpinyShell)
+     {
+@@ -1442,9 +1455,13 @@ int PowerupBase::AwardPowerup(cTeam* pTeam, cFielder* pFielder, bool)
+ 
+     if (GameInfoManager::Instance()->GetCustomPowerups() == 9)
+     {
++#if defined(MSCHARGED_NATIVE)
++        if (powerUpType != (ePowerUpType)pTeam->GetCaptain()->m_pCharacterInfo->mCaptainPowerup)
++#else
+         if (powerUpType
+             != *(ePowerUpType*)(
+                 *(u8**)((u8*)pTeam->GetCaptain() + 0x11C) + 0x14))
++#endif
+         {
+             powerUpType = POWER_UP_NONE;
+         }
+@@ -1453,8 +1470,12 @@ int PowerupBase::AwardPowerup(cTeam* pTeam, cFielder* pFielder, bool)
+             && powerUpType == POWER_UP_NONE && !pTeam->HasCaptainPowerup()
+             && pTeam->GetCaptain()->IsShattered() == 0)
+         {
++#if defined(MSCHARGED_NATIVE)
++            powerUpType = (ePowerUpType)pTeam->GetCaptain()->m_pCharacterInfo->mCaptainPowerup;
++#else
+             powerUpType = *(ePowerUpType*)(
+                 *(u8**)((u8*)pTeam->GetCaptain() + 0x11C) + 0x14);
++#endif
+         }
+     }
+ 
+diff --git a/src/Game/AI/TeamPlayMachine.cpp b/src/Game/AI/TeamPlayMachine.cpp
+index 5b40a82..28b1220 100644
+--- a/src/Game/AI/TeamPlayMachine.cpp
++++ b/src/Game/AI/TeamPlayMachine.cpp
+@@ -64,6 +64,10 @@ void TeamPlayMachine::SelectState()
+ }
+ 
+ TeamPlayMachine::TeamPlayMachine()
++#if defined(MSCHARGED_NATIVE)
++    : ScriptMachine(7, true, 0, gTeamPlayMachineName)
++#else
+     : ScriptMachine(7, true, false, gTeamPlayMachineName)
++#endif
+ {
+ }
+diff --git a/src/Game/Character.cpp b/src/Game/Character.cpp
+index 70b0a87..f6f6661 100644
+--- a/src/Game/Character.cpp
++++ b/src/Game/Character.cpp
+@@ -706,7 +706,7 @@ void cCharacter::InitMovementStrafing(float fDirectionSeekSpeed,
+     m_DetChar.m_fDecel = fDecel;
+ }
+ 
+-void cCharacter::MatchAnimSpeedToCharacterSpeed(unsigned int nParam,
++void cCharacter::MatchAnimSpeedToCharacterSpeed(PoseCallbackAddressWord nParam,
+     cPN_SAnimController* pController)
+ {
+     cCharacter* pChar = (cCharacter*)nParam;
+@@ -721,12 +721,12 @@ void cCharacter::MatchAnimSpeedToCharacterSpeed(unsigned int nParam,
+     }
+ }
+ 
+-cPN_SAnimController* cCharacter::NewAnimController(int animID, bool bRestartCyclic, bool bForceMirrorSwap, void (*funcPlaybackSpeedCallback)(unsigned int, cPN_SAnimController*), unsigned int nPlaybackSpeedCallbackParam)
++cPN_SAnimController* cCharacter::NewAnimController(int animID, bool bRestartCyclic, bool bForceMirrorSwap, void (*funcPlaybackSpeedCallback)(PoseCallbackAddressWord, cPN_SAnimController*), PoseCallbackAddressWord nPlaybackSpeedCallbackParam)
+ {
+     bool restartCyclic = bRestartCyclic;
+     bool forceMirrorSwap = bForceMirrorSwap;
+-    void (*playbackSpeedCallback)(unsigned int, cPN_SAnimController*) = funcPlaybackSpeedCallback;
+-    unsigned int playbackSpeedCallbackParam = (unsigned int)this;
++    void (*playbackSpeedCallback)(PoseCallbackAddressWord, cPN_SAnimController*) = funcPlaybackSpeedCallback;
++    PoseCallbackAddressWord playbackSpeedCallbackParam = (PoseCallbackAddressWord)this;
+ 
+     if (m_pAnimInventory->GetMatchCharacterSpeed(animID))
+     {
+diff --git a/src/Game/CharacterTriggers.cpp b/src/Game/CharacterTriggers.cpp
+index 69e72d6..1914caf 100644
+--- a/src/Game/CharacterTriggers.cpp
++++ b/src/Game/CharacterTriggers.cpp
+@@ -157,7 +157,7 @@ EmissionController* EmitGeneric(cCharacter* pCharacter, const char* baseName,
+     return pControl;
+ }
+ 
+-void CharacterTriggerHandler(cSAnim* pAnim, unsigned int uParam)
++void CharacterTriggerHandler(cSAnim* pAnim, PoseCallbackAddressWord uParam)
+ {
+     AnimTriggerCallbackInfo* pAnimTriggerCallbackInfo = (AnimTriggerCallbackInfo*)uParam;
+ 
+@@ -2078,12 +2078,22 @@ const char* GetCharacterEffectsName(cCharacter* pCharacter)
+ 
+ void SetCharacterPacketAVisible(cCharacter* pCharacter, bool bValue)
+ {
++#if defined(MSCHARGED_NATIVE)
++    // Wii offset 0x181 is cCharacter::m_bPacketAVisible.
++    pCharacter->m_bPacketAVisible = bValue;
++#else
+     *(bool*)((char*)pCharacter + 0x181) = bValue;
++#endif
+ }
+ 
+ void SetCharacterPacketBVisible(cCharacter* pCharacter, bool bValue)
+ {
++#if defined(MSCHARGED_NATIVE)
++    // Wii offset 0x182 is cCharacter::m_bPacketBVisible.
++    pCharacter->m_bPacketBVisible = bValue;
++#else
+     *(bool*)((char*)pCharacter + 0x182) = bValue;
++#endif
+ }
+ 
+ bool IsCharacterGoalie(cCharacter* pCharacter)
+@@ -2093,12 +2103,22 @@ bool IsCharacterGoalie(cCharacter* pCharacter)
+ 
+ void SetCharacterLeftPropAnimated(cCharacter* pCharacter, bool bAnimated)
+ {
++#if defined(MSCHARGED_NATIVE)
++    // Wii offset 0x17E is cCharacter::m_bLeftPropAnimated.
++    pCharacter->m_bLeftPropAnimated = bAnimated;
++#else
+     *(bool*)((char*)pCharacter + 0x17E) = bAnimated;
++#endif
+ }
+ 
+ void SetCharacterRightPropAnimated(cCharacter* pCharacter, bool bAnimated)
+ {
++#if defined(MSCHARGED_NATIVE)
++    // Wii offset 0x17F is cCharacter::m_bRightPropAnimated.
++    pCharacter->m_bRightPropAnimated = bAnimated;
++#else
+     *(bool*)((char*)pCharacter + 0x17F) = bAnimated;
++#endif
+ }
+ 
+ cSAnim* GetControllerSAnim(cPN_SAnimController* pController)
+diff --git a/src/Game/Formation.cpp b/src/Game/Formation.cpp
+index 62d77e8..65c8c84 100644
+--- a/src/Game/Formation.cpp
++++ b/src/Game/Formation.cpp
+@@ -21,6 +21,10 @@
+ #include "Game/SharedStaticStorage.h"
+ #include "Game/Game.h"
+ #include <string.h>
++#if defined(MSCHARGED_NATIVE)
++// MWCC intrinsic double __fabs(double), the PowerPC fabs instruction.
++#define __fabs(value) __builtin_fabs(static_cast<double>(value))
++#endif
+ 
+ 
+ static const nlVector3 v3Zero = { 0.0f, 0.0f, 0.0f };
+diff --git a/src/Game/Goalie.cpp b/src/Game/Goalie.cpp
+index 65a469c..5355433 100644
+--- a/src/Game/Goalie.cpp
++++ b/src/Game/Goalie.cpp
+@@ -65,6 +65,10 @@
+ 
+ #include <math.h>
+ #include "Game/Task/BeginFrameTask.h"
++#if defined(MSCHARGED_NATIVE)
++// MWCC intrinsic double __fabs(double), the PowerPC fabs instruction.
++#define __fabs(value) __builtin_fabs(static_cast<double>(value))
++#endif
+ 
+ extern "C" void CleanupMegaStrike(Goalie* pGoalie);
+ class FuzzyRuntimeBase;
+@@ -966,7 +970,7 @@ void Goalie::DoNavigation(float fDeltaT, float fIdleDistance, Goalie::eNaviMode
+     cBall* pBall;
+     s16 aGoalie2Ball;
+     u16 absBallAngleDiff;
+-    unsigned int nParam;
++    PoseCallbackAddressWord nParam;
+     int eAnimID;
+     int nCurrentAnimID;
+     int nFinalAnim;
+@@ -1417,7 +1421,7 @@ void Goalie::DoNavigation(float fDeltaT, float fIdleDistance, Goalie::eNaviMode
+     cPN_SingleAxisBlender* pSAB_R = CreateSingleAxisBlender(nRightAnims, 3, 1, MoveWeightCB, 0.1f, 0, 0.0f);
+ 
+     cPN_SingleAxisBlender* pSAB = pSAB_L;
+-    nParam = (unsigned int)this;
++    nParam = (PoseCallbackAddressWord)this;
+     cPN_SAnimController* pPrevCtrlr = 0;
+     int j;
+ 
+@@ -1437,7 +1441,7 @@ void Goalie::DoNavigation(float fDeltaT, float fIdleDistance, Goalie::eNaviMode
+                 if (pPrevCtrlr == 0)
+                 {
+                     pCtrlr->m_pSynchronizedWeightCallback = StrafeSynchronizedSpeedCallback;
+-                    pCtrlr->m_nSynchronizedWeightCallbackParam = (unsigned int)this;
++                    pCtrlr->m_nSynchronizedWeightCallbackParam = (PoseCallbackAddressWord)this;
+                     pCtrlr->m_fSynchronizedWeight = 0.0f;
+                 }
+                 else
+@@ -2961,9 +2965,13 @@ void Goalie::SetGoalieAction(
+ }
+ 
+ void Goalie::SaveBlendCallback(
+-    unsigned int nParam, cPN_SAnimController* pAnimCtrl)
++    PoseCallbackAddressWord nParam, cPN_SAnimController* pAnimCtrl)
+ {
++#if defined(MSCHARGED_NATIVE)
++    Goalie* pThis = reinterpret_cast<Goalie*>(nParam & ~(PoseCallbackAddressWord)3U);
++#else
+     Goalie* pThis = reinterpret_cast<Goalie*>(nParam & ~3U);
++#endif
+     unsigned int saveDataIndex = nParam & 3U;
+ 
+     SaveData* pSaveData = pThis->mBlendInfo.mpSaveData[saveDataIndex];
+@@ -3013,7 +3021,7 @@ cPoseNode* Goalie::SetupBlender(bool bPrimary, const float* fStartPercent,
+         index2 = 3;
+     }
+     int animID = GetAnimID(mBlendInfo, index1);
+-    pSaveController1 = NewAnimController(animID, false, false, SaveBlendCallback, index1 + (unsigned int)this);
++    pSaveController1 = NewAnimController(animID, false, false, SaveBlendCallback, index1 + (PoseCallbackAddressWord)this);
+     pSaveController1->m_fPlaybackSpeedScale
+         = mBlendInfo.mfMilestoneScale[index1][nMilestone];
+     if (fStartPercent[index1] > 0.0f)
+@@ -3033,7 +3041,7 @@ cPoseNode* Goalie::SetupBlender(bool bPrimary, const float* fStartPercent,
+     {
+         animID = GetAnimID(mBlendInfo, index2);
+         cPN_SAnimController* pSaveController2
+-            = NewAnimController(animID, false, false, SaveBlendCallback, index2 + (unsigned int)this);
++            = NewAnimController(animID, false, false, SaveBlendCallback, index2 + (PoseCallbackAddressWord)this);
+         pSaveController2->m_fPlaybackSpeedScale
+             = mBlendInfo.mfMilestoneScale[index2][nMilestone];
+         if (fStartPercent[index2] > 0.0f)
+diff --git a/src/Game/Physics/PhysicsCharacter.cpp b/src/Game/Physics/PhysicsCharacter.cpp
+index 5770e43..98fb1ef 100644
+--- a/src/Game/Physics/PhysicsCharacter.cpp
++++ b/src/Game/Physics/PhysicsCharacter.cpp
+@@ -26,7 +26,11 @@
+ #include "Game/Physics/Physics.h"
+ 
+ 
++#if defined(MSCHARGED_NATIVE)
++extern "C" int strcmpi(const char* str1, const char* str2);
++#else
+ #include <extras.h>
++#endif
+ 
+ 
+ static CollisionPlayerPlayerData* sPlayerPlayerCollisionData[100];
+diff --git a/src/Game/Physics/PhysicsGoalie.cpp b/src/Game/Physics/PhysicsGoalie.cpp
+index 899d18c..b26f5f6 100644
+--- a/src/Game/Physics/PhysicsGoalie.cpp
++++ b/src/Game/Physics/PhysicsGoalie.cpp
+@@ -18,7 +18,10 @@ static const f32 CANT_COLLIDE = 3.402823466e+38F;
+ 
+ // Retail addresses this runtime-initialised constant through the small
+ // read-only data base (r2), so it lives in .sbss2 rather than .sbss.
+-__declspec(section ".sdata2") static const float ballMaxMotionPerTick =
++#ifndef MSCHARGED_NATIVE
++__declspec(section ".sdata2")
++#endif
++static const float ballMaxMotionPerTick =
+     PhysicsBall::GetBallMaxVelocity()
+     * FixedUpdateTask::GetPhysicsUpdateTick();
+ 
+diff --git a/src/Game/Physics/PhysicsWaluigiWall.cpp b/src/Game/Physics/PhysicsWaluigiWall.cpp
+index 7ec939c..56c3937 100644
+--- a/src/Game/Physics/PhysicsWaluigiWall.cpp
++++ b/src/Game/Physics/PhysicsWaluigiWall.cpp
+@@ -406,10 +406,17 @@ WaluigiWallManager::WaluigiWallManager()
+     , mEmitterStarted(false)
+     , mHeightUpdateDelay(0.0f)
+ {
++#if defined(MSCHARGED_NATIVE)
++    FindEvent<cPlayer>(gWaluigiWallStartEventName, -1)->Add(Function<cPlayer*>(OnWaluigiWallStart), (EventOwnerHandle)&mStartConnection, -1);
++    FindEvent<cPlayer>(gWaluigiWallEndEventName, -1)->Add(Function<cPlayer*>(OnWaluigiWallEnd), (EventOwnerHandle)&mEndConnection, -1);
++    FindEvent<cPlayer>(gWaluigiWallAbortEventName, -1)->Add(Function<cPlayer*>(OnWaluigiWallAbort), (EventOwnerHandle)&mAbortConnection, -1);
++    FindEvent<void>(gWaluigiWallMegastrikeEventName, -1)->Add(Function<void*>(OnWaluigiWallMegastrikeStart), (EventOwnerHandle)&mMegastrikeConnection, -1);
++#else
+     FindEvent<cPlayer>(gWaluigiWallStartEventName, -1)->Add(Function<cPlayer*>(OnWaluigiWallStart), (unsigned int)&mStartConnection, -1);
+     FindEvent<cPlayer>(gWaluigiWallEndEventName, -1)->Add(Function<cPlayer*>(OnWaluigiWallEnd), (unsigned int)&mEndConnection, -1);
+     FindEvent<cPlayer>(gWaluigiWallAbortEventName, -1)->Add(Function<cPlayer*>(OnWaluigiWallAbort), (unsigned int)&mAbortConnection, -1);
+     FindEvent<void>(gWaluigiWallMegastrikeEventName, -1)->Add(Function<void*>(OnWaluigiWallMegastrikeStart), (unsigned int)&mMegastrikeConnection, -1);
++#endif
+     for (unsigned int i = 0; i < 20; ++i)
+         mWalls[i] = 0;
+     ++gWaluigiWallManagerCount;
+diff --git a/src/Game/Physics/PhysicsWorld.cpp b/src/Game/Physics/PhysicsWorld.cpp
+index 6896eeb..ae9f3d7 100644
+--- a/src/Game/Physics/PhysicsWorld.cpp
++++ b/src/Game/Physics/PhysicsWorld.cpp
+@@ -209,6 +209,10 @@ void PhysicsWorld::SpaceCollideCallback(void* data, dxGeom* geom1, dxGeom* geom2
+     }
+ 
+     int i;
++#if defined(MSCHARGED_NATIVE)
++    PhysicsWorld* world;
++    dJointID joint;
++#endif
+     contact = &contacts[0];
+     i = 0;
+     goto checkContact;
+@@ -229,8 +233,13 @@ processContact:
+         contact->surface.slip2 = contacts[0].surface.slip2;
+     }
+ 
++#if defined(MSCHARGED_NATIVE)
++    world = (PhysicsWorld*)data;
++    joint = dJointCreateContact(world->m_World, world->m_ContactGroup, contact);
++#else
+     PhysicsWorld* world = (PhysicsWorld*)data;
+     dJointID joint = dJointCreateContact(world->m_World, world->m_ContactGroup, contact);
++#endif
+     dJointAttach(joint, body1, body2);
+     contact++;
+     i++;
+diff --git a/src/Game/Player.cpp b/src/Game/Player.cpp
+index ca96f83..99ba938 100644
+--- a/src/Game/Player.cpp
++++ b/src/Game/Player.cpp
+@@ -1009,7 +1009,7 @@ cPN_SingleAxisBlender* cPlayer::CreateSingleAxisBlender(
+     const int* pSABAnims,
+     int nNumSABAnims,
+     int nPrimaryAnim,
+-    void (*fWeightCB)(unsigned int, cPN_SingleAxisBlender*),
++    void (*fWeightCB)(PoseCallbackAddressWord, cPN_SingleAxisBlender*),
+     float fWeightSeek,
+     cPN_SAnimController* pSynchingController,
+     float fInitialWeight)
+@@ -1018,7 +1018,7 @@ cPN_SingleAxisBlender* cPlayer::CreateSingleAxisBlender(
+     cPN_SAnimController* pNewCurrentAnimController = NULL;
+ 
+     cPN_SingleAxisBlender* pSAB = new cPN_SingleAxisBlender(
+-        nNumSABAnims, fWeightCB, (unsigned int)this, fWeightSeek);
++        nNumSABAnims, fWeightCB, (PoseCallbackAddressWord)this, fWeightSeek);
+ 
+     pAnims = pSABAnims;
+     for (int i = 0; i < nNumSABAnims; i++)
+@@ -1041,7 +1041,7 @@ cPN_SingleAxisBlender* cPlayer::CreateSingleAxisBlender(
+ 
+     SetAnimID(pSABAnims[nPrimaryAnim]);
+     m_pCurrentAnimController = pNewCurrentAnimController;
+-    fWeightCB((unsigned int)this, pSAB);
++    fWeightCB((PoseCallbackAddressWord)this, pSAB);
+     pSAB->m_fSmoothedWeight = fInitialWeight;
+ 
+     return pSAB;
+diff --git a/src/Game/Render/MegaBallIndicators.cpp b/src/Game/Render/MegaBallIndicators.cpp
+index 125957e..5815b7a 100644
+--- a/src/Game/Render/MegaBallIndicators.cpp
++++ b/src/Game/Render/MegaBallIndicators.cpp
+@@ -582,6 +582,9 @@ void UpdateAndRenderMegaBallPointer(float fDeltaT)
+     unsigned int nClosest;
+     PadBackend* pPlatform;
+     cGlobalPad* pController = gMegaBallController;
++#if defined(MSCHARGED_NATIVE)
++    int nClassID;
++#endif
+     if (pController == 0)
+     {
+         goto no_controller_data;
+@@ -591,7 +594,11 @@ void UpdateAndRenderMegaBallPointer(float fDeltaT)
+     {
+         goto no_controller_data;
+     }
++#if defined(MSCHARGED_NATIVE)
++    nClassID = pPlatform->GetClassID();
++#else
+     int nClassID = pPlatform->GetClassID();
++#endif
+     if (nClassID == gWiiRemotePadClassID)
+     {
+         pData = &static_cast<WiiRemotePad*>(
+diff --git a/src/Game/SAnim.cpp b/src/Game/SAnim.cpp
+index 476d191..0b5c9b2 100644
+--- a/src/Game/SAnim.cpp
++++ b/src/Game/SAnim.cpp
+@@ -283,8 +283,8 @@ bool cSAnim::GetChannelWeight(int channel, float time, float* weight) const
+ 
+ 
+ #ifndef MSCHARGED_NATIVE
+-void cSAnim::CreateCallback(float fTime, unsigned int nParam1,
+-    void (*funcCallback)(cSAnim*, unsigned int))
++void cSAnim::CreateCallback(float fTime, PoseCallbackAddressWord nParam1,
++    void (*funcCallback)(cSAnim*, PoseCallbackAddressWord))
+ {
+     cSAnimCallback* pCallback = 0;
+     gSAnimCallbackPool.Allocate(pCallback);
+@@ -923,8 +923,8 @@ bool cSAnim::GetChannelWeight(int channel, float time, float* weight) const
+ }
+ 
+ 
+-void cSAnim::CreateCallback(float fTime, unsigned int nParam1,
+-    void (*funcCallback)(cSAnim*, unsigned int))
++void cSAnim::CreateCallback(float fTime, PoseCallbackAddressWord nParam1,
++    void (*funcCallback)(cSAnim*, PoseCallbackAddressWord))
+ {
+     cSAnimCallback* pCallback = 0;
+     gSAnimCallbackPool.Allocate(pCallback);
+diff --git a/src/Game/SAnim/pnFeather.cpp b/src/Game/SAnim/pnFeather.cpp
+index 7140e33..ab4757a 100644
+--- a/src/Game/SAnim/pnFeather.cpp
++++ b/src/Game/SAnim/pnFeather.cpp
+@@ -6,8 +6,8 @@ SlotPool<cPN_Feather> cPN_Feather::m_FeatherSlotPool(16, 16);
+ 
+ cPN_Feather::cPN_Feather(
+     cSHierarchy* hierarchy,
+-    void (*callback)(unsigned int, cPN_Feather*),
+-    unsigned int callbackParam)
++    void (*callback)(PoseCallbackAddressWord, cPN_Feather*),
++    PoseCallbackAddressWord callbackParam)
+     : cPoseNode(2)
+ {
+     m_fBlendTime = 0.0f;
+diff --git a/src/Game/SAnim/pnSAnimController.cpp b/src/Game/SAnim/pnSAnimController.cpp
+index 5e8e045..66de4a2 100644
+--- a/src/Game/SAnim/pnSAnimController.cpp
++++ b/src/Game/SAnim/pnSAnimController.cpp
+@@ -624,8 +624,8 @@ cPoseNode* cPN_SAnimController::Update(float dt)
+ 
+ cPN_SAnimController::cPN_SAnimController(cSAnim* anim,
+     const AnimRetarget* retarget, ePlayMode playMode,
+-    void (*playbackSpeedCallback)(unsigned int, cPN_SAnimController*),
+-    unsigned int playbackSpeedCallbackParam, bool mirror)
++    void (*playbackSpeedCallback)(PoseCallbackAddressWord, cPN_SAnimController*),
++    PoseCallbackAddressWord playbackSpeedCallbackParam, bool mirror)
+     : cPoseNode(0)
+ {
+     m_pSAnim = anim;
+diff --git a/src/Game/SAnim/pnSingleAxisBlender.cpp b/src/Game/SAnim/pnSingleAxisBlender.cpp
+index 8c0ec93..b947cb4 100644
+--- a/src/Game/SAnim/pnSingleAxisBlender.cpp
++++ b/src/Game/SAnim/pnSingleAxisBlender.cpp
+@@ -4,8 +4,8 @@ SlotPool<cPN_SingleAxisBlender>
+     cPN_SingleAxisBlender::m_SingleAxisBlenderSlotPool(16, 16);
+ 
+ cPN_SingleAxisBlender::cPN_SingleAxisBlender(int numChildren,
+-    void (*callback)(unsigned int, cPN_SingleAxisBlender*),
+-    unsigned int callbackParam, float weightSeek)
++    void (*callback)(PoseCallbackAddressWord, cPN_SingleAxisBlender*),
++    PoseCallbackAddressWord callbackParam, float weightSeek)
+     : cPoseNode(numChildren)
+ {
+     m_fSmoothedWeight = 0.0f;
+diff --git a/src/Game/SH/SHPause.cpp b/src/Game/SH/SHPause.cpp
+index 1bc79ec..c89bd98 100644
+--- a/src/Game/SH/SHPause.cpp
++++ b/src/Game/SH/SHPause.cpp
+@@ -29,6 +29,9 @@
+ #include "NL/nlFunction.inl"
+ #include "Game/FE/feDPD.h"
+ #include "Game/FE/tlDefault.h"
++#if defined(MSCHARGED_NATIVE)
++#include <cstdint>
++#endif
+ 
+ 
+ static const char* MENU_NAMES[7] = {
+@@ -388,7 +391,11 @@ void PauseMenuScene::InitializePointerButtons()
+  */
+ void PauseMenuScene::OnOptionPointerEnter(unsigned int index, void* context)
+ {
++#if defined(MSCHARGED_NATIVE)
++    unsigned int which = (unsigned int)(std::uintptr_t)context;
++#else
+     unsigned int which = (unsigned int)context;
++#endif
+     ++mHoverCounts[index];
+     if (!mOptionButtons[which].HasOtherPointerState(POINTER_BUTTON_HOVER, index))
+     {
+@@ -403,7 +410,11 @@ void PauseMenuScene::OnOptionPointerEnter(unsigned int index, void* context)
+  */
+ void PauseMenuScene::OnOptionPointerLeave(unsigned int index, void* context)
+ {
++#if defined(MSCHARGED_NATIVE)
++    unsigned int which = (unsigned int)(std::uintptr_t)context;
++#else
+     unsigned int which = (unsigned int)context;
++#endif
+     --mHoverCounts[index];
+     if (!mOptionButtons[which].HasOtherPointerState(POINTER_BUTTON_HOVER, index))
+         mOptionInstances[which]->SetActiveSlide("off", true, false);
+@@ -421,7 +432,11 @@ void PauseMenuScene::OnOptionPointerPress(unsigned int index, void* context)
+     mSelectionMade = true;
+ #endif
+     FEAudio::PlayAnimAudioEvent(0xF0AFD586, 0, 0, 1);
++#if defined(MSCHARGED_NATIVE)
++    switch ((unsigned int)(std::uintptr_t)context)
++#else
+     switch ((unsigned int)context)
++#endif
+     {
+     case PAUSE_RESUME:
+         OnSelectRESUME(0);
+diff --git a/src/Game/Team.cpp b/src/Game/Team.cpp
+index 5be9414..a225895 100644
+--- a/src/Game/Team.cpp
++++ b/src/Game/Team.cpp
+@@ -619,7 +619,13 @@ void cTeam::UpdateTeamAI(float fDeltaT)
+         mtTeamStyleTimer.SetSeconds(1.0f);
+     }
+ 
++#if defined(MSCHARGED_NATIVE)
++    // The Wii element size 4 is sizeof(cFielder*); native pointers are wider.
++    qsort(m_pFieldersByTeamRelativeX, 4, sizeof(m_pFieldersByTeamRelativeX[0]),
++        CompareFieldersByTeamRelativeX);
++#else
+     qsort(m_pFieldersByTeamRelativeX, 4, 4, CompareFieldersByTeamRelativeX);
++#endif
+ 
+     bool bSituationChanged = AssignSituation();
+     if (bSituationChanged)
+diff --git a/src/Game/Transitions/ModelTransition.cpp b/src/Game/Transitions/ModelTransition.cpp
+index b0e691c..2133c2e 100644
+--- a/src/Game/Transitions/ModelTransition.cpp
++++ b/src/Game/Transitions/ModelTransition.cpp
+@@ -452,6 +452,13 @@ ModeledScreenTransition* ModeledScreenTransition::LoadFromParser(
+         cPoseAccumulator(m_pSkeleton, false);
+ 
+     FixupModel();
++#if defined(MSCHARGED_NATIVE)
++    // MWCC returns an unspecified value here and both callers discard it.
++    // Flowing off a value-returning function is undefined in host C++: GCC
++    // removed this exit and fell back into the parse loop. Return a defined
++    // value; the original parse and model setup are unchanged.
++    return this;
++#endif
+ }
+ #pragma warning reset(10184)
+ #if defined(MSCHARGED_NATIVE) && defined(__clang__)
+diff --git a/src/Game/Transitions/ScriptedTransition.cpp b/src/Game/Transitions/ScriptedTransition.cpp
+index 01c9b50..31aae84 100644
+--- a/src/Game/Transitions/ScriptedTransition.cpp
++++ b/src/Game/Transitions/ScriptedTransition.cpp
+@@ -2,7 +2,9 @@
+ 
+ #include "stdlib.h"
+ #include "string.h"
++#ifndef MSCHARGED_NATIVE
+ #include "strtold.h"
++#endif
+ 
+ #include "NL/gl/gl.h"
+ #include "NL/gl/glDraw2.h"
+diff --git a/src/Game/Triggers/AnimTagScript.cpp b/src/Game/Triggers/AnimTagScript.cpp
+index 3e389e6..1fcf8e6 100644
+--- a/src/Game/Triggers/AnimTagScript.cpp
++++ b/src/Game/Triggers/AnimTagScript.cpp
+@@ -7,6 +7,10 @@
+ #include "NL/nlMemory.h"
+ 
+ #include <string.h>
++#if defined(MSCHARGED_NATIVE)
++#include <stdint.h>
++#include "platform/trigger_file_transport.h"
++#endif
+ 
+ u8 AnimTagScriptInterpreter::SetupAnimationTriggers(void* pFileData,
+     unsigned long FileSize, cInventory<cSAnim>* pAnimInventory)
+@@ -48,7 +52,7 @@ u8 AnimTagScriptInterpreter::SetupAnimationTriggers(BinaryTriggerFile& file,
+ 
+                 float fTime = pTriggerRecord->Frame;
+                 fTime /= (float)iterator.Current()->m_nNumKeys;
+-                iterator.Current()->CreateCallback(fTime, (unsigned int)pSlot,
++                iterator.Current()->CreateCallback(fTime, (PoseCallbackAddressWord)pSlot,
+                     AnimTagScriptInterpreter::AnimControllerCB);
+ 
+                 file.m_CurrentTrigger++;
+@@ -56,6 +60,21 @@ u8 AnimTagScriptInterpreter::SetupAnimationTriggers(BinaryTriggerFile& file,
+         }
+     }
+ 
++#if defined(MSCHARGED_NATIVE)
++    // Wii32 pointer words subtract to the bytecode offset modulo 2^32.
++    m_ppBytecode[m_BytecodeCount]
++        = nlMalloc(file.m_FileSize
++                - ((u32)(uintptr_t)((u8*)file.m_pFileData
++                       + file.m_pFileData->BytecodeOffset)
++                    - (u32)(uintptr_t)file.m_pFileData),
++            8, false);
++    mscharged::platform::CopyBinaryTriggerBytecode(m_ppBytecode[m_BytecodeCount],
++        (u8*)file.m_pFileData + file.m_pFileData->BytecodeOffset,
++        file.m_FileSize
++            - ((u32)(uintptr_t)((u8*)file.m_pFileData
++                   + file.m_pFileData->BytecodeOffset)
++                - (u32)(uintptr_t)file.m_pFileData));
++#else
+     m_ppBytecode[m_BytecodeCount]
+         = nlMalloc(file.m_FileSize
+                 - ((u32)((u8*)file.m_pFileData
+@@ -68,6 +87,7 @@ u8 AnimTagScriptInterpreter::SetupAnimationTriggers(BinaryTriggerFile& file,
+             - ((u32)((u8*)file.m_pFileData
+                    + file.m_pFileData->BytecodeOffset)
+                 - (u32)file.m_pFileData));
++#endif
+     LoadByteCode(m_ppBytecode[m_BytecodeCount]);
+     m_BytecodeCount++;
+ 
+diff --git a/src/Game/Triggers/BinaryTriggerFile.cpp b/src/Game/Triggers/BinaryTriggerFile.cpp
+index fc5555e..e2a4f40 100644
+--- a/src/Game/Triggers/BinaryTriggerFile.cpp
++++ b/src/Game/Triggers/BinaryTriggerFile.cpp
+@@ -1,8 +1,14 @@
+ #include "Game/Triggers/BinaryTriggerFile.h"
++#if defined(MSCHARGED_NATIVE)
++#include "platform/trigger_file_transport.h"
++#endif
+ 
+ BinaryTriggerFile::BinaryTriggerFile(
+     void* pFileData, unsigned long FileSize)
+ {
++#if defined(MSCHARGED_NATIVE)
++    mscharged::platform::PrepareBinaryTriggerFile(pFileData, FileSize);
++#endif
+     m_FileSize = FileSize;
+     m_pFileData = (BinaryTriggerFileHeader*)pFileData;
+     m_pCurrentAnim = 0;
+diff --git a/src/Game/Triggers/SebringAnimScript.cpp b/src/Game/Triggers/SebringAnimScript.cpp
+index f3c0f77..a9ba92f 100644
+--- a/src/Game/Triggers/SebringAnimScript.cpp
++++ b/src/Game/Triggers/SebringAnimScript.cpp
+@@ -12,7 +12,7 @@ void SebringAnimTagScriptInterpreter::TriggerFired(
+         AnimTriggerCallbackInfo data;
+         data.m_uEventID = triggerId;
+         data.m_fIntensity = 100.0f;
+-        CharacterTriggerHandler(animation, (unsigned int)&data);
++        CharacterTriggerHandler(animation, (PoseCallbackAddressWord)&data);
+     }
+ }
+ 
+diff --git a/src/Game/WorldTriggers.cpp b/src/Game/WorldTriggers.cpp
+index 68f11aa..1593951 100644
+--- a/src/Game/WorldTriggers.cpp
++++ b/src/Game/WorldTriggers.cpp
+@@ -11,7 +11,7 @@
+ 
+ class EffectsGroup;
+ 
+-void CharacterAnimTriggerCallback(cSAnim* anim, unsigned int uParam)
++void CharacterAnimTriggerCallback(cSAnim* anim, PoseCallbackAddressWord uParam)
+ {
+     CharacterTriggerHandler(anim, uParam);
+ }
+diff --git a/src/ode/collision_kernel.cpp b/src/ode/collision_kernel.cpp
+index ede2879..6c2e0d1 100644
+--- a/src/ode/collision_kernel.cpp
++++ b/src/ode/collision_kernel.cpp
+@@ -28,7 +28,11 @@ for geometry objects
+ */
+ 
+ #include <ode/common.h>
++#if defined(MSCHARGED_NATIVE)
++#include <string.h>
++#else
+ #include <mem.h>
++#endif
+ #include <cstring>
+ #include <ode/error.h>
+ #include <ode/matrix.h>
+diff --git a/src/ode/ext/dColumn.cpp b/src/ode/ext/dColumn.cpp
+index b529406..efd0f2e 100644
+--- a/src/ode/ext/dColumn.cpp
++++ b/src/ode/ext/dColumn.cpp
+@@ -22,6 +22,10 @@
+ 
+ #include <ode/ext/dColumn.h>
+ #include <ode/odemath.h>
++#if defined(MSCHARGED_NATIVE)
++// MWCC intrinsic double __fabs(double), the PowerPC fabs instruction.
++#define __fabs(value) __builtin_fabs(static_cast<double>(value))
++#endif
+ 
+ extern "C"
+ {
+diff --git a/src/ode/ext/dFinitePlane.cpp b/src/ode/ext/dFinitePlane.cpp
+index 8ecd848..9bb424f 100644
+--- a/src/ode/ext/dFinitePlane.cpp
++++ b/src/ode/ext/dFinitePlane.cpp
+@@ -1,5 +1,9 @@
+ #include <ode/NLGAdditions.h>
+ #include <ode/ext/dFinitePlane.h>
++#if defined(MSCHARGED_NATIVE)
++// MWCC intrinsic double __fabs(double), the PowerPC fabs instruction.
++#define __fabs(value) __builtin_fabs(static_cast<double>(value))
++#endif
+ 
+ static inline double fabs(double value)
+ {
+diff --git a/src/ode/odemath.cpp b/src/ode/odemath.cpp
+index 34df280..370e7ef 100644
+--- a/src/ode/odemath.cpp
++++ b/src/ode/odemath.cpp
+@@ -22,6 +22,10 @@
+ 
+ #include <ode/common.h>
+ #include <ode/odemath.h>
++#if defined(MSCHARGED_NATIVE)
++// MWCC intrinsic double __fabs(double), the PowerPC fabs instruction.
++#define __fabs(value) __builtin_fabs(static_cast<double>(value))
++#endif
+ 
+ extern "C" double copysign(double value, double sign);
+ 
+diff --git a/src/ode/quickstep.cpp b/src/ode/quickstep.cpp
+index 437019e..ffb8830 100644
+--- a/src/ode/quickstep.cpp
++++ b/src/ode/quickstep.cpp
+@@ -29,6 +29,10 @@
+ #include <ode/error.h>
+ #include <ode/matrix.h>
+ #include "util.h"
++#if defined(MSCHARGED_NATIVE)
++// MWCC intrinsic double __fabs(double), the PowerPC fabs instruction.
++#define __fabs(value) __builtin_fabs(static_cast<double>(value))
++#endif
+ 
+ 
+ #define dFabs(x) ((float)__fabs(float(x)))
+diff --git a/src/ode/util.cpp b/src/ode/util.cpp
+index 696b559..da14e1e 100644
+--- a/src/ode/util.cpp
++++ b/src/ode/util.cpp
+@@ -12,6 +12,10 @@
+ #include "joint.h"
+ #include "objects.h"
+ #include "util.h"
++#if defined(MSCHARGED_NATIVE)
++// MWCC intrinsic double __fabs(double), the PowerPC fabs instruction.
++#define __fabs(value) __builtin_fabs(static_cast<double>(value))
++#endif
+ 
+ #define ALLOCA   dALLOCA16
+ #define dFabs(x) ((float)__fabs(float(x)))

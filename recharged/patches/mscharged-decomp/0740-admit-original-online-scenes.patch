@@ -1,0 +1,85 @@
+From: mscharged-port
+Subject: Admit the original online scenes
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+Classification: temporary explicit original-source diagnostic admission
+
+Under MSCHARGED_DIAGNOSTIC_FRONTEND_ONLINE the scene factory admits the
+retail online flow: Mii selection, DWC login, the online hub, ranked and
+unranked player count, friends, friend codes, invitations, guest
+controllers, rankings, friends' side choice and connection quality. The
+network start lobby and both drafts, already admitted for the LAN lobby,
+open for either diagnostic. Main Menu's Online item keeps its retail
+checks whenever the LAN lobby is not selected.
+
+MiiManager::CreateIcon returns no icon natively, as RFLMakeIcon's GX
+drawing is not admitted yet. The Mii selection already handles a missing
+icon: it hides that Mii's picture and still lists and selects it.
+
+diff --git a/src/Game/FE/BaseGameSceneManager.cpp b/src/Game/FE/BaseGameSceneManager.cpp
+index 6b125e4..aca6143 100644
+--- a/src/Game/FE/BaseGameSceneManager.cpp
++++ b/src/Game/FE/BaseGameSceneManager.cpp
+@@ -428,7 +428,7 @@ BaseSceneHandler* BaseGameSceneManager::Push(SceneList newscene, ScreenMovement
+         newHandler = new (nlMalloc(sizeof(CreditScene), 8, false)) CreditScene();
+         break;
+ #endif
+-#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE) || (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_LAN))
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE) || (defined(MSCHARGED_NATIVE) && (defined(MSCHARGED_DIAGNOSTIC_FRONTEND_LAN) || defined(MSCHARGED_DIAGNOSTIC_FRONTEND_ONLINE)))
+     case (SceneList)24:
+         newHandler = new (nlMalloc(sizeof(NetworkStartScene), 8, false)) NetworkStartScene();
+         break;
+@@ -492,7 +492,7 @@ BaseSceneHandler* BaseGameSceneManager::Push(SceneList newscene, ScreenMovement
+         newHandler = new (nlMalloc(sizeof(CupNewsScene), 8, false)) CupNewsScene();
+         break;
+ #endif
+-#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE) || (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_ONLINE))
+     case SCENE_ONLINE_MENU:
+         newHandler = new (nlMalloc(sizeof(SHOnlineHub), 8, false)) SHOnlineHub();
+         break;
+@@ -521,7 +521,7 @@ BaseSceneHandler* BaseGameSceneManager::Push(SceneList newscene, ScreenMovement
+         newHandler = new (nlMalloc(sizeof(SHOnlineFriendCodeEntry), 8, false)) SHOnlineFriendCodeEntry();
+         break;
+ #endif
+-#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE) || (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_LAN))
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE) || (defined(MSCHARGED_NATIVE) && (defined(MSCHARGED_DIAGNOSTIC_FRONTEND_LAN) || defined(MSCHARGED_DIAGNOSTIC_FRONTEND_ONLINE)))
+     case SCENE_ONLINE_MATCHMAKING_DRAFT:
+         newHandler = new (nlMalloc(sizeof(SHOnlineMatchmakingDraft), 8, false)) SHOnlineMatchmakingDraft();
+         break;
+@@ -529,7 +529,7 @@ BaseSceneHandler* BaseGameSceneManager::Push(SceneList newscene, ScreenMovement
+         newHandler = new (nlMalloc(sizeof(SHOnlineFriendsDraft), 8, false)) SHOnlineFriendsDraft();
+         break;
+ #endif
+-#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE) || (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_ONLINE))
+     case SCENE_ONLINE_LOGIN:
+         newHandler = new (nlMalloc(sizeof(SHOnlineLogin), 8, false)) SHOnlineLogin();
+         break;
+diff --git a/src/Game/MiiManager.cpp b/src/Game/MiiManager.cpp
+index b1030e1..753d3af 100644
+--- a/src/Game/MiiManager.cpp
++++ b/src/Game/MiiManager.cpp
+@@ -107,6 +107,11 @@ void MiiManager::LoadResources()
+ 
+ bool MiiManager::CreateIcon(int officialIndex, int iconSlot, RFLExpression expression)
+ {
++#if defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_ONLINE)
++    // RFLMakeIcon's GX drawing is not admitted natively yet. Without an icon
++    // the online Mii selection still lists and selects every Mii.
++    return false;
++#endif
+     if (officialIndex < 0)
+     {
+         return false;
+@@ -136,6 +141,11 @@ bool MiiManager::CreateIcon(int officialIndex, int iconSlot, RFLExpression expre
+ 
+ bool MiiManager::CreateIcon(const RFLStoreData* data, int iconSlot, RFLExpression expression)
+ {
++#if defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_ONLINE)
++    // RFLMakeIcon's GX drawing is not admitted natively yet. Without an icon
++    // the online Mii selection still lists and selects every Mii.
++    return false;
++#endif
+ #if defined(VERSION_R4QK01)
+     RFLInitMiddleDB(&mMiddleDB, RFLMiddleDBType_UserSet, mMiddleDBBuffer, 1);
+ #else

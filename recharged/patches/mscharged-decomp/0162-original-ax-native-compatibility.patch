@@ -1,0 +1,199 @@
+Subject: Compile whole original AX with native SDK metadata
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+
+Retain all original AX initialization, task waits, callbacks, rings, voice
+selection, control flow and arithmetic. Use canonical native SDK headers
+and C fundamental declarations; retain complete callback/mail contexts
+and native pointer-array strides. Replace the MWCC64-byte clear intrinsic
+with its exact retail-supported zero-memory operation and express numeric
+DSP zero without a C void-pointer NULL. Real DSP execution, bus-address
+transport and initialization completion remain required native services;
+this compiler patch supplies no fake hardware state or AX predecessor.
+
+diff --git a/libs/RVL_SDK/include/revolution/ax/AXAlloc.h b/libs/RVL_SDK/include/revolution/ax/AXAlloc.h
+index e9ec4cf..0239ea3 100644
+--- a/libs/RVL_SDK/include/revolution/ax/AXAlloc.h
++++ b/libs/RVL_SDK/include/revolution/ax/AXAlloc.h
+@@ -23,7 +23,7 @@ void __AXRemoveFromStack(AXVPB* vpb);
+ void __AXPushStackHead(AXVPB* vpb, u32 prio);
+ AXVPB* __AXPopStackFromBottom(u32 prio);
+ void AXFreeVoice(AXVPB* vpb);
+-AXVPB* AXAcquireVoice(u32 prio, AXVoiceCallback callback, u32 userContext);
++AXVPB* AXAcquireVoice(u32 prio, AXVoiceCallback callback, AXVoiceContext userContext);
+ void AXSetVoicePriority(AXVPB* vpb, u32 prio);
+ 
+ #ifdef __cplusplus
+diff --git a/libs/RVL_SDK/include/revolution/ax/AXVPB.h b/libs/RVL_SDK/include/revolution/ax/AXVPB.h
+index 0b9d274..4a302cb 100644
+--- a/libs/RVL_SDK/include/revolution/ax/AXVPB.h
++++ b/libs/RVL_SDK/include/revolution/ax/AXVPB.h
+@@ -47,13 +47,19 @@ typedef enum {
+ 
+ typedef void (*AXVoiceCallback)(void* vpb);
+ 
++#ifdef MSCHARGED_NATIVE
++typedef uintptr_t AXVoiceContext;
++#else
++typedef u32 AXVoiceContext;
++#endif
++
+ typedef struct _AXVPB {
+     void* next;               // at 0x0
+     void* prev;               // at 0x4
+     void* next1;              // at 0x8
+     u32 priority;             // at 0xC
+     AXVoiceCallback callback; // at 0x10
+-    u32 userContext;          // at 0x14
++    AXVoiceContext userContext;          // at 0x14
+     u32 index;                // at 0x18
+     u32 sync;                 // at 0x1C
+     u32 depop;                // at 0x20
+diff --git a/libs/RVL_SDK/include/revolution/dsp.h b/libs/RVL_SDK/include/revolution/dsp.h
+index 05193c4..8a3b8e6 100644
+--- a/libs/RVL_SDK/include/revolution/dsp.h
++++ b/libs/RVL_SDK/include/revolution/dsp.h
+@@ -4,7 +4,11 @@
+ #include <revolution/types.h>
+ #include <revolution/os/OSContext_fwd.h>
+ 
++#ifdef MSCHARGED_NATIVE
++extern volatile u16 DSP_HW_REGS[];
++#else
+ volatile u16 DSP_HW_REGS[] AT_ADDRESS(0xCC005000);
++#endif
+ 
+ typedef enum DSPHwReg {
+     DSP_DSPMBOX_H,
+@@ -53,9 +57,15 @@ typedef enum DSPHwReg {
+ 
+ #define DSP_AI_DMA_CSR_PLAY (1 << 15)
+ 
++#ifdef MSCHARGED_NATIVE
++#define DSP_NATIVE_MAIL_ARGUMENT(x) ((uintptr_t)(x))
++#else
++#define DSP_NATIVE_MAIL_ARGUMENT(x) ((u32)(x))
++#endif
++
+ #define DSP_SEND_MAIL_SYNC(x)          \
+     do {                               \
+-        DSPSendMailToDSP((DSPMail)(u32)(x)); \
++        DSPSendMailToDSP((DSPMail)DSP_NATIVE_MAIL_ARGUMENT(x)); \
+         while (DSPCheckMailToDSP()) {  \
+             ;                          \
+         }                              \
+diff --git a/libs/RVL_SDK/include/revolution/os.h b/libs/RVL_SDK/include/revolution/os.h
+index 85ea6fa..120f779 100644
+--- a/libs/RVL_SDK/include/revolution/os.h
++++ b/libs/RVL_SDK/include/revolution/os.h
+@@ -1,6 +1,12 @@
+ #ifndef REVOLUTION_OS_H
+ #define REVOLUTION_OS_H
+ 
++#ifdef MSCHARGED_NATIVE
++#include <stdarg.h>
++#include <dolphin/os.h>
++#define OS_BUS_CLOCK_SPEED __OSBusClock
++#else
++
+ #include <revolution/types.h>
+ #include <revolution/os/OSMemMap.h>
+ 
+@@ -58,4 +64,6 @@
+ #include <revolution/os/OSTime.h>
+ #include <revolution/os/OSUtf.h>
+ 
++#endif // MSCHARGED_NATIVE
++
+ #endif  // REVOLUTION_OS_H
+diff --git a/libs/RVL_SDK/include/revolution/types.h b/libs/RVL_SDK/include/revolution/types.h
+index 5a1842b..2435bb3 100644
+--- a/libs/RVL_SDK/include/revolution/types.h
++++ b/libs/RVL_SDK/include/revolution/types.h
+@@ -3,7 +3,9 @@
+ 
+ #include <decomp.h>
+ #include <stdint.h>
++#ifndef MSCHARGED_NATIVE
+ #include <wchar_t.h>
++#endif
+ 
+ typedef signed char s8;
+ typedef signed short s16;
+@@ -34,7 +36,12 @@ typedef volatile BOOL vBOOL;
+ typedef int UNKWORD;
+ typedef void UNKTYPE;
+ #ifndef __cplusplus
++#ifdef MSCHARGED_NATIVE
++#include <stdbool.h>
++#include <stddef.h>
++#else
+ typedef int bool;
++#endif
+ 
+ #ifndef true
+ #define true 1
+diff --git a/src/RVL_SDK/ax/AXAlloc.c b/src/RVL_SDK/ax/AXAlloc.c
+index 6f51ca2..63d7849 100644
+--- a/src/RVL_SDK/ax/AXAlloc.c
++++ b/src/RVL_SDK/ax/AXAlloc.c
+@@ -143,7 +143,7 @@ void AXFreeVoice(AXVPB* vpb) {
+     OSRestoreInterrupts(enabled);
+ }
+ 
+-AXVPB* AXAcquireVoice(u32 prio, AXVoiceCallback callback, u32 userContext) {
++AXVPB* AXAcquireVoice(u32 prio, AXVoiceCallback callback, AXVoiceContext userContext) {
+     BOOL enabled = OSDisableInterrupts();
+     AXVPB* vpb = __AXPopFreeStack();
+ 
+diff --git a/src/RVL_SDK/ax/AXCL.c b/src/RVL_SDK/ax/AXCL.c
+index f1a426e..719a4d7 100644
+--- a/src/RVL_SDK/ax/AXCL.c
++++ b/src/RVL_SDK/ax/AXCL.c
+@@ -214,10 +214,17 @@ void __AXNextFrame(void* surround, void* lr, void* rmt) {
+     }
+ 
+     LIST_WRITE_16(COMMAND_WM_OUTPUT);
++#ifdef MSCHARGED_NATIVE
++    LIST_WRITE_32((uintptr_t)((void**)rmt)[0]);
++    LIST_WRITE_32((uintptr_t)((void**)rmt)[1]);
++    LIST_WRITE_32((uintptr_t)((void**)rmt)[2]);
++    LIST_WRITE_32((uintptr_t)((void**)rmt)[3]);
++#else
+     LIST_WRITE_32(((u32*)rmt)[0]);
+     LIST_WRITE_32(((u32*)rmt)[1]);
+     LIST_WRITE_32(((u32*)rmt)[2]);
+     LIST_WRITE_32(((u32*)rmt)[3]);
++#endif
+     __AXCommandListCycles += 409;
+ 
+     if (__AXClMode == AX_OUTPUT_DPL2) {
+diff --git a/src/RVL_SDK/ax/AXOut.c b/src/RVL_SDK/ax/AXOut.c
+index a2845f0..edb8927 100644
+--- a/src/RVL_SDK/ax/AXOut.c
++++ b/src/RVL_SDK/ax/AXOut.c
+@@ -203,7 +203,11 @@ static void __AXDSPRequestCallback(DSPTask* task) {
+ void __AXOutInitDSP(void) {
+     __AXDSPTask.iramMmemAddr = axDspSlave;
+     __AXDSPTask.iramMmemLen = axDspSlaveLength;
++#ifdef MSCHARGED_NATIVE
++    __AXDSPTask.iramDspAddr = 0;
++#else
+     __AXDSPTask.iramDspAddr = NULL;
++#endif
+ 
+     __AXDSPTask.dramMmemAddr = __AXDramImage;
+     __AXDSPTask.dramMmemLen = sizeof(__AXDramImage);
+diff --git a/src/RVL_SDK/ax/AXVPB.c b/src/RVL_SDK/ax/AXVPB.c
+index 61ecea1..8620746 100644
+--- a/src/RVL_SDK/ax/AXVPB.c
++++ b/src/RVL_SDK/ax/AXVPB.c
+@@ -1,4 +1,9 @@
++#ifdef MSCHARGED_NATIVE
++#include <math.h>
++#define __memclr(destination, size) memset((destination), 0, (size))
++#else
+ #include <internal/fdlibm.h>
++#endif
+ #include <revolution/ax.h>
+ #include <revolution/os.h>
+ #include <string.h>

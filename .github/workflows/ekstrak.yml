@@ -1,0 +1,58 @@
+# Mengekstrak mscharged.zip menjadi folder biasa di repo, menghapus path yang tercantum di HAPUS.txt, lalu menghapus zip-nya.
+# Format HAPUS.txt: satu path per baris, diawali "HAPUS: " (baris lain diabaikan). Path relatif ke root repo.
+name: ekstrak
+on:
+  workflow_dispatch:
+  push:
+    paths: [mscharged.zip]
+
+permissions:
+  contents: write
+
+jobs:
+  ekstrak:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Ekstrak, hapus, dan commit
+        run: |
+          [ -f mscharged.zip ] || { echo "::error::mscharged.zip tidak ada"; exit 1; }
+          # .github dilewati: token workflow tidak boleh mengubah workflow
+          python3 - <<'PY'
+          import os, zipfile
+          with zipfile.ZipFile('mscharged.zip') as z:
+              names = [n for n in z.namelist() if not n.endswith('/')]
+              strip = ''
+              if 'scripts/build_apk.sh' not in names:
+                  tops = {n.split('/')[0] for n in names}
+                  if len(tops) == 1 and (next(iter(tops)) + '/scripts/build_apk.sh') in names:
+                      strip = next(iter(tops)) + '/'
+              count = 0
+              for n in names:
+                  r = n[len(strip):]
+                  if r.startswith(('.github/', '.git/', '__MACOSX/', '/')) or '..' in r.split('/'):
+                      continue
+                  d = os.path.dirname(r)
+                  if d:
+                      os.makedirs(d, exist_ok=True)
+                  with z.open(n) as src, open(r, 'wb') as dst:
+                      dst.write(src.read())
+                  count += 1
+          print('diekstrak', count, 'file')
+          PY
+          rm mscharged.zip
+          if [ -f HAPUS.txt ]; then
+            grep -E '^HAPUS: ' HAPUS.txt | sed -e 's/^HAPUS: //' -e 's/[[:space:]]*$//' | while IFS= read -r p; do
+              p="${p%/}"
+              case "$p" in
+                ""|.|/*|*..*|.git|.git/*|.github|.github/*|android|scripts|recharged|README.md|HAPUS.txt)
+                  echo "dilewati (dilindungi/tidak valid): $p"; continue;;
+              esac
+              if [ -e "$p" ]; then rm -rf -- "$p"; echo "dihapus: $p"; else echo "tidak ada: $p"; fi
+            done
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A -f
+          git commit -m "Ekstrak mscharged.zip" || echo "tidak ada perubahan"
+          git push

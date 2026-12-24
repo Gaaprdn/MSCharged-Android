@@ -1,0 +1,283 @@
+Subject: Restore whole original boot, title and presentation source
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+
+Retire production0087/0101/0113/0127 method substitutions. Original
+source decisions remain; only address-bearing32-bit VM words use the
+reviewed253 native SDK cached-address transport. Compiler/provider
+inventory only; no boot, scene readiness or normal AX runtime claim.
+
+Refreshed for decomp 9046e67a: SHBootLoading.cpp (now split by game version)
+and SHTitleScreen.cpp keep their upstream text throughout, so this patch no
+longer touches them.
+
+diff --git a/src/Game/Render/FrontEndPresentation.cpp b/src/Game/Render/FrontEndPresentation.cpp
+index 0463f12..038bdb4 100644
+--- a/src/Game/Render/FrontEndPresentation.cpp
++++ b/src/Game/Render/FrontEndPresentation.cpp
+@@ -1,6 +1,5 @@
+ #include "NL/nlDLListContainer.inl"
+ #include "Game/Render/FrontEndPresentation.h"
+-#include "Game/FE/FrontendTransitionSteps.h"
+ 
+ #include "Game/GameSceneManager.h"
+ #include "Game/DB/GameProgress.h"
+diff --git a/src/Game/Render/FrontEndPresentation_interp.cpp b/src/Game/Render/FrontEndPresentation_interp.cpp
+index 49d8156..ceb3bd9 100644
+--- a/src/Game/Render/FrontEndPresentation_interp.cpp
++++ b/src/Game/Render/FrontEndPresentation_interp.cpp
+@@ -1,4 +1,13 @@
+-#include "Game/DB/SaveStateSteps.h"
++// Only original address-bearing VM words use cached SDK transport; numeric
++// hash/enum/float words and all original source stack/control decisions stay32.
++#if defined(MSCHARGED_NATIVE)
++#include "platform/vm_address_abi.h"
++#define MSCHARGED_FE_VM_STRING(word) static_cast<const char*>(mscharged::platform::DecodeVMAddress(word))
++#define MSCHARGED_FE_VM_ADDRESS(pointer) mscharged::platform::EncodeVMAddress(pointer)
++#else
++#define MSCHARGED_FE_VM_STRING(word) (const char*)word
++#define MSCHARGED_FE_VM_ADDRESS(pointer) (unsigned int)pointer
++#endif
+ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+ {
+     switch (function)
+@@ -24,7 +33,7 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+             alternate = CaptainsNeedAlternateColour(captain, opponent);
+             side = captain;
+         }
+-        FEModelManager::Instance()->CreateModel(FE_MODEL_IMPOSTOR, (const char*)name, side, value, 0, 0, alternate);
++        FEModelManager::Instance()->CreateModel(FE_MODEL_IMPOSTOR, MSCHARGED_FE_VM_STRING(name), side, value, 0, 0, alternate);
+         break;
+     }
+     case 2:
+@@ -50,8 +59,8 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+     case 6:
+     {
+         unsigned int value = m_SP[-1];
+-        m_SP[-1] = nlStringHash((const char*)value);
+-        if (m_RunState == INTERPRETER_SUSPENDED)
++        m_SP[-1] = nlStringHash(MSCHARGED_FE_VM_STRING(value));
++        if (m_RunState == 3)
+         {
+             m_SP[-1] = value;
+         }
+@@ -72,8 +81,8 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+         const char* animationName;
+         FEModelHandle* object;
+         const char* objectName;
+-        objectName = (const char*)m_SP[-2];
+-        animationName = (const char*)m_SP[-1];
++        objectName = MSCHARGED_FE_VM_STRING(m_SP[-2]);
++        animationName = MSCHARGED_FE_VM_STRING(m_SP[-1]);
+         --m_SP;
+         object = FEModelManager::Instance()->GetModel(objectName);
+         unsigned int isPlaying;
+@@ -89,7 +98,7 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+         m_SP[-1] = isPlaying;
+         if (m_RunState == INTERPRETER_SUSPENDED)
+         {
+-            m_SP[-1] = (unsigned int)objectName;
++            m_SP[-1] = MSCHARGED_FE_VM_ADDRESS(objectName);
+         }
+         break;
+     }
+@@ -99,7 +108,7 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+         break;
+     case 12:
+     {
+-        const char* name = (const char*)m_SP[-1];
++        const char* name = MSCHARGED_FE_VM_STRING(m_SP[-1]);
+         --m_SP;
+         DestroyFrontEndPresentationEmission(name);
+         break;
+@@ -109,14 +118,14 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+         break;
+     case 14:
+     {
+-        const char* name = (const char*)m_SP[-1];
++        const char* name = MSCHARGED_FE_VM_STRING(m_SP[-1]);
+         --m_SP;
+         DisableFrontEndPresentationEmission(name);
+         break;
+     }
+     case 15:
+     {
+-        const char* name = (const char*)m_SP[-1];
++        const char* name = MSCHARGED_FE_VM_STRING(m_SP[-1]);
+         --m_SP;
+         cAnimCamera* camera = GetCurrentAnimatedCamera();
+         camera->SelectCameraAnimation(name);
+@@ -127,8 +136,8 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+     case 16:
+     {
+         ePlayMode playMode = (ePlayMode)m_SP[-1];
+-        const char* animationName = (const char*)m_SP[-2];
+-        const char* objectName = (const char*)m_SP[-3];
++        const char* animationName = MSCHARGED_FE_VM_STRING(m_SP[-2]);
++        const char* objectName = MSCHARGED_FE_VM_STRING(m_SP[-3]);
+         m_SP -= 3;
+         SetWorldAnimation(objectName, animationName, playMode);
+         break;
+@@ -137,8 +146,8 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+     {
+         float value = *(float*)&m_SP[-1];
+         unsigned int argument1 = m_SP[-2];
+-        const char* argument0 = (const char*)m_SP[-3];
+-        const char* objectName = (const char*)m_SP[-4];
++        const char* argument0 = MSCHARGED_FE_VM_STRING(m_SP[-3]);
++        const char* objectName = MSCHARGED_FE_VM_STRING(m_SP[-4]);
+         m_SP -= 4;
+         FEModelHandle* object = FEModelManager::Instance()->GetModel(objectName);
+         if (object != 0)
+@@ -150,8 +159,8 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+     case 18:
+     {
+         unsigned int argument1 = m_SP[-1];
+-        const char* argument0 = (const char*)m_SP[-2];
+-        const char* objectName = (const char*)m_SP[-3];
++        const char* argument0 = MSCHARGED_FE_VM_STRING(m_SP[-2]);
++        const char* objectName = MSCHARGED_FE_VM_STRING(m_SP[-3]);
+         m_SP -= 3;
+         FEModelHandle* object = FEModelManager::Instance()->GetModel(objectName);
+         if (object != 0)
+@@ -183,7 +192,7 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+         unsigned int childName = m_SP[-1];
+         unsigned int objectName = m_SP[-2];
+         m_SP -= 2;
+-        FEModelHandle* object = FEModelManager::Instance()->GetModel((const char*)objectName);
++        FEModelHandle* object = FEModelManager::Instance()->GetModel(MSCHARGED_FE_VM_STRING(objectName));
+         if (object != 0)
+         {
+             StadiumFEModelMarker* child = FEModelManager::Instance()->GetObject(childName);
+@@ -198,7 +207,7 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+     {
+         bool value = m_SP[-1] != 0;
+         float duration = *(float*)&m_SP[-2];
+-        const char* name = (const char*)m_SP[-3];
++        const char* name = MSCHARGED_FE_VM_STRING(m_SP[-3]);
+         m_SP -= 3;
+         PushPresentationCamera(name, OnCameraTransitionFinished, duration, value);
+         cAnimCamera* camera = GetCurrentAnimatedCamera();
+@@ -212,7 +221,7 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+     {
+         bool value = m_SP[-1] != 0;
+         float duration = *(float*)&m_SP[-2];
+-        const char* baseName = (const char*)m_SP[-3];
++        const char* baseName = MSCHARGED_FE_VM_STRING(m_SP[-3]);
+         m_SP -= 3;
+         char name[64];
+         int mode = CupManager::s_pInstance->GetCurrentMode();
+@@ -243,7 +252,7 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+         break;
+     case 27:
+     {
+-        const char* name = (const char*)m_SP[-1];
++        const char* name = MSCHARGED_FE_VM_STRING(m_SP[-1]);
+         --m_SP;
+         FEModelHandle* object = FEModelManager::Instance()->GetModel(name);
+         if (object != 0)
+@@ -269,19 +278,19 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+     case 30:
+     {
+         unsigned int value = m_SP[-1];
+-        const char* name = (const char*)m_SP[-2];
++        const char* name = MSCHARGED_FE_VM_STRING(m_SP[-2]);
+         m_SP -= 2;
+         FEModelHandle* object = FEModelManager::Instance()->GetModel(name);
+         if (object != 0)
+         {
+-            object->SetDefaultAnimation((const char*)value);
++            object->SetDefaultAnimation(MSCHARGED_FE_VM_STRING(value));
+         }
+         break;
+     }
+     case 31:
+     {
+         unsigned int childName = m_SP[-1];
+-        const char* name = (const char*)m_SP[-2];
++        const char* name = MSCHARGED_FE_VM_STRING(m_SP[-2]);
+         m_SP -= 2;
+         FEModelHandle* object = FEModelManager::Instance()->GetModel(name);
+         if (object != 0)
+@@ -304,7 +313,7 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+     case 33:
+     {
+         bool value = m_SP[-1] != 0;
+-        const char* name = (const char*)m_SP[-2];
++        const char* name = MSCHARGED_FE_VM_STRING(m_SP[-2]);
+         m_SP -= 2;
+         FEModelHandle* object = FEModelManager::Instance()->GetModel(name);
+         if (object != 0)
+@@ -315,7 +324,7 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+     }
+     case 34:
+     {
+-        const char* name = (const char*)m_SP[-1];
++        const char* name = MSCHARGED_FE_VM_STRING(m_SP[-1]);
+         --m_SP;
+         FEModelHandle* object = FEModelManager::Instance()->GetModel(name);
+         if (object != 0)
+@@ -361,18 +370,20 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+         break;
+     case 43:
+     {
+-        const char* name = (const char*)m_SP[-1];
++        const char* name = MSCHARGED_FE_VM_STRING(m_SP[-1]);
+         --m_SP;
+         EnableFrontEndPresentationEmission(name);
+         break;
+     }
+     case 44:
+-        if (FrontendPresentationWaitCamera(mCameraFinished))
++        if (!mCameraFinished)
+             StopWithUndo();
++        else
++            mCameraFinished = false;
+         break;
+     case 45:
+     {
+-        const char* name = (const char*)m_SP[-1];
++        const char* name = MSCHARGED_FE_VM_STRING(m_SP[-1]);
+         --m_SP;
+         FEModelHandle* object = FEModelManager::Instance()->GetModel(name);
+         if (object != 0 && !object->IsAnimationFinished())
+@@ -388,18 +399,21 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+             mCameraTransitionFinished = false;
+         break;
+     case 47:
+-        if (SaveStateDepartureBlocked(SaveEnabled, InOperation))
++        if (SaveEnabled && InOperation)
+         {
+             StopWithUndo();
+         }
+         break;
+     case 48:
+-        if (FrontendPresentationWaitTime(mWaitTime, mDeltaTime))
++        mWaitTime -= mDeltaTime;
++        if (mWaitTime > 0.0f)
+             StopWithUndo();
++        else
++            mWaitTime = 0.0f;
+         break;
+     case 49:
+     {
+-        const char* name = (const char*)m_SP[-1];
++        const char* name = MSCHARGED_FE_VM_STRING(m_SP[-1]);
+         --m_SP;
+         if (FEModelManager::Instance()->GetModel(name) == 0)
+         {
+@@ -409,7 +423,7 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+     }
+     case 50:
+     {
+-        const char* name = (const char*)m_SP[-1];
++        const char* name = MSCHARGED_FE_VM_STRING(m_SP[-1]);
+         --m_SP;
+         FEModelHandle* object = FEModelManager::Instance()->GetModel(name);
+         if (object != 0)
+@@ -437,3 +451,6 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+     }
+ }
+ 
++
++#undef MSCHARGED_FE_VM_STRING
++#undef MSCHARGED_FE_VM_ADDRESS

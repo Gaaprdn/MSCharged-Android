@@ -1,0 +1,62 @@
+From: mscharged native port
+Subject: [PATCH] Preserve original SDK message ring with native pointer cells
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+
+Compile the complete Matching OSMessage TU. Native CPU messages use canonical
+pointer-width cells while msgCount/firstIndex/usedCount remain signed32. Retain
+all source ring math, flags, waits/wakes, initialization and console statements.
+The direct revolution header selects the same native canonical type facade.
+No thread creation, source readiness, OSJam body or audio initializer is added.
+
+diff --git a/libs/RVL_SDK/include/revolution/os/OSMessage.h b/libs/RVL_SDK/include/revolution/os/OSMessage.h
+index bf2f360..150b172 100644
+--- a/libs/RVL_SDK/include/revolution/os/OSMessage.h
++++ b/libs/RVL_SDK/include/revolution/os/OSMessage.h
+@@ -1,6 +1,12 @@
+ #ifndef REVOLUTION_OS_MESSAGE_H
+ #define REVOLUTION_OS_MESSAGE_H
+ 
++#if defined(MSCHARGED_NATIVE)
++#include <dolphin/os/OSMessage.h>
++#define OS_MESSAGE_NO_FLAGS OS_MESSAGE_NOBLOCK
++#define OSSendMessageAny(msgQueue_, msg_, flags_) OSSendMessage(msgQueue_, (OSMessage)(msg_), flags_)
++#else
++
+ #include <revolution/os/OSThread.h>
+ #include <revolution/types.h>
+ 
+@@ -32,4 +38,6 @@ BOOL OSReceiveMessage(OSMessageQueue* queue, OSMessage* msg, s32 flags);
+ }
+ #endif
+ 
++#endif  // MSCHARGED_NATIVE
++
+ #endif  // REVOLUTION_OS_MESSAGE_H
+diff --git a/src/RVL_SDK/os/OSMessage.c b/src/RVL_SDK/os/OSMessage.c
+index ce16a3e..e12fb4f 100644
+--- a/src/RVL_SDK/os/OSMessage.c
++++ b/src/RVL_SDK/os/OSMessage.c
+@@ -24,7 +24,11 @@ BOOL OSSendMessage(OSMessageQueue* queue, OSMessage msg, s32 flags) {
+         OSSleepThread(&queue->queueSend);
+     }
+     lastIndex = (queue->firstIndex + queue->usedCount) % queue->msgCount;
++#if defined(MSCHARGED_NATIVE)
++    queue->msgArray[lastIndex] = msg;
++#else
+     ((u32*)queue->msgArray)[lastIndex] = (u32)msg;
++#endif
+     queue->usedCount++;
+ 
+     OSWakeupThread(&queue->queueReceive);
+@@ -44,7 +48,11 @@ BOOL OSReceiveMessage(OSMessageQueue* queue, OSMessage* msg, s32 flags) {
+         OSSleepThread(&queue->queueReceive);
+     }
+     if (msg != NULL) {
++#if defined(MSCHARGED_NATIVE)
++        *msg = queue->msgArray[queue->firstIndex];
++#else
+         *(u32*)msg = ((u32*)queue->msgArray)[queue->firstIndex];
++#endif
+     }
+ 
+     queue->firstIndex = (queue->firstIndex + 1) % queue->msgCount;

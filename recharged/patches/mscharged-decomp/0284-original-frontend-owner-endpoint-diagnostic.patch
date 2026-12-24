@@ -1,0 +1,811 @@
+Subject: Select temporary original Boot/Nav/Intro diagnostic endpoints
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+
+Named diagnostic-only omissions retain default native and console game flow.
+Full Async/camera/world/AX services remain unqualified.
+
+Refreshed for decomp 9046e67a: the endpoint predicate follows the original
+case 16 of each version; the European versions have no boot-screen check.
+
+diff --git a/src/Game/AsyncLoading.cpp b/src/Game/AsyncLoading.cpp
+index 7ac7ee0..7d22150 100644
+--- a/src/Game/AsyncLoading.cpp
++++ b/src/Game/AsyncLoading.cpp
+@@ -1,4 +1,7 @@
+ #include "revolution/types.h"
++#if defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
++#include <stdexcept>
++#endif
+ #include "NL/nlDLListContainer.inl"
+ #include "Game/Font/FontLoading.h"
+ #include "Game/MiiManager.h"
+@@ -272,6 +275,10 @@ static inline void CreateInstance(T*& instance)
+ 
+ void AsyncLoadingManager::DoFunctionCall(unsigned int functionIndex)
+ {
++#if defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
++    (void)functionIndex;
++    throw std::logic_error("Frontend endpoint diagnostic does not execute the unqualified full Async dispatcher");
++#else
+     switch (functionIndex)
+     {
+     case 0:
+@@ -1130,6 +1137,7 @@ void AsyncLoadingManager::DoFunctionCall(unsigned int functionIndex)
+         nlBreak();
+         break;
+     }
++#endif
+ }
+ 
+ AsyncLoadingManager::AsyncLoadingManager()
+@@ -1443,6 +1451,7 @@ void InitializeFrontEndState1(AsyncLoadingManager* manager)
+ 
+ void InitializeFrontEndState2(AsyncLoadingManager* manager)
+ {
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
+     static GLMemoryRequirement requirements[] = {
+         { GLM_Header, 0x400 },
+         { GLM_VertexData, 0x800 },
+@@ -1450,11 +1459,16 @@ void InitializeFrontEndState2(AsyncLoadingManager* manager)
+     GLView* view = GetLayerView(eCLV_ImpostorTexture);
+     ImpostorManager::GetInstance()->Initialize(view, 30, requirements, 2, true);
+     ImpostorManager::GetInstance()->SetEnabled(true);
++#endif // unqualified stadium/impostor initialization is omitted in this diagnostic
+     manager->SetLoadingComment("InitializeFEState2");
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
+     ParticleUpdateTask* particleTask = ParticleUpdateTask::sInstance;
+     particleTask->Initialize(GetLayerView(eCLV_Particles), 0x5F6, 0x2FB);
++#endif // unqualified effects initialization is omitted in this diagnostic
+     GameInfoManager::Instance()->ClearGameSettingsOverride();
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
+     FEMusic::StopStream();
++#endif // normal AX frontend music is omitted in this diagnostic
+     BaseSceneHandler* scene = GameSceneManager::Instance()->Push(SCENE_NAVIGATION, SCREEN_NOTHING, false);
+     FESceneManager::Instance()->SetTopMostScene(scene);
+     SetPointerEnabled(false);
+@@ -1462,10 +1476,15 @@ void InitializeFrontEndState2(AsyncLoadingManager* manager)
+     {
+         sIntroMovieStarted = true;
+         GameSceneManager::Instance()->Push(SCENE_INTRO_MOVIE, SCREEN_NOTHING, false);
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
+         FrontEndPresentation::GetInstance()->Call("StartTitleScreenSequence");
++#endif // unqualified3D title-camera initialization omitted; actual Intro/Title camera waits stay held
+     }
+     else
+     {
++#if defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
++        throw std::logic_error("Frontend sequence diagnostic does not qualify later world/network frontend initialization");
++#else
+         SetPointerEnabled(true);
+         if (g_e3_Build)
+         {
+@@ -1551,7 +1570,10 @@ void InitializeFrontEndState2(AsyncLoadingManager* manager)
+                 FrontEndPresentation::GetInstance()->Call("StartMainMenuSequence");
+             }
+         }
+-    }
++
++#endif
++}
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
+     StopSound(0x7FC13AA3, manager);
+     g_pAudioSystem->GetBundleManager()->GetSoundMap()->UnloadBank(0x12);
+     {
+@@ -1595,6 +1617,7 @@ void InitializeFrontEndState2(AsyncLoadingManager* manager)
+         StartAudioEffect(&binding, &definition, parameter, false, 0.0f);
+     }
+ 
++#endif // normal AX controller-speaker effects omitted in this diagnostic
+     GameInfoManager::Instance()->mFrontEndReturnMode = 0;
+     manager->mLoadingState = ASYNC_RESOURCES_LOADED;
+     sLoadingScene->SetVisible(false);
+@@ -2287,3 +2310,26 @@ GlobalEventConnectionOwner::~GlobalEventConnectionOwner()
+ PersistentResourceRequirements gPersistentResourceRequirements = {
+     { { GLM_Header, 0x3C00 }, { GLM_TextureData, 0x390800 } },
+ };
++
++#if defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
++// Temporary source endpoint selection. These are the genuine original Boot
++// flags/predicate; no callback, phase, interpreter state or camera is completed
++// by this integration boundary. The original bytecode dispatcher replaces this
++// selection once all normal loading providers are qualified.
++extern "C" void ChargedDiagnosticAdvanceFrontendOwner()
++{
++    if (sIntroMovieStarted)
++        return;
++    BootLoadingScene* scene = static_cast<BootLoadingScene*>(
++        GameSceneManager::Instance()->GetScene(
++            g_pLocalization->m_CurrentLanguage == nlLocalization::LangJapanese
++                ? SCENE_BOOT_LOADING_JPN : SCENE_BOOT_LOADING));
++    // The European versions have no boot-screen check (original case 16).
++    if (sPermanentFrontEndBundleLoaded && sOnDemandFrontEndBundleLoaded && scene != 0 && scene->mPhase == 4
++#if defined(VERSION_R4QE01) || defined(VERSION_R4QJ01) || defined(VERSION_R4QK01)
++        && !scene->IsBootScreenPending()
++#endif
++    )
++        InitializeFrontEndState2(AsyncLoadingManager::Instance());
++}
++#endif
+diff --git a/src/Game/FE/BaseGameSceneManager.cpp b/src/Game/FE/BaseGameSceneManager.cpp
+index effa5e5..341e0f8 100644
+--- a/src/Game/FE/BaseGameSceneManager.cpp
++++ b/src/Game/FE/BaseGameSceneManager.cpp
+@@ -1,5 +1,8 @@
+ #include "Game/SH/SHHallOfFame.h"
+ #include "revolution/types.h"
++#if defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
++#include <stdexcept>
++#endif
+ #include "NL/nlDLListContainer.inl"
+ #include "Game/SH/SHOnlineMiiSelectOverlay.h"
+ #include "Game/BaseGameSceneManager.h"
+@@ -335,6 +338,7 @@ BaseSceneHandler* BaseGameSceneManager::Push(SceneList newscene, ScreenMovement
+ 
+     switch (newscene)
+     {
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
+     case SCENE_TITLE:
+         newHandler = new (nlMalloc(sizeof(TitleScene), 8, false)) TitleScene(movement);
+         break;
+@@ -383,21 +387,25 @@ BaseSceneHandler* BaseGameSceneManager::Push(SceneList newscene, ScreenMovement
+     case SCENE_SUPER_LOADING:
+         newHandler = new (nlMalloc(sizeof(SuperLoadingScene), 8, false)) SuperLoadingScene();
+         break;
++#endif
+     case SCENE_BOOT_LOADING:
+         newHandler = new (nlMalloc(sizeof(BootLoadingScene), 8, false)) BootLoadingScene();
+         break;
+     case SCENE_BOOT_LOADING_JPN:
+         newHandler = new (nlMalloc(sizeof(BootLoadingScene), 8, false)) BootLoadingScene();
+         break;
+-    case SCENE_MOVIE_PLAYER:
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
++    case (SceneList)20:
+         newHandler = new (nlMalloc(sizeof(MoviePlayerScene), 8, false)) MoviePlayerScene();
+         break;
+     case SCENE_NLG_LOGO:
+         newHandler = new (nlMalloc(sizeof(NLGLogoMovieScene), 8, false)) NLGLogoMovieScene();
+         break;
++#endif
+     case SCENE_INTRO_MOVIE:
+         newHandler = new (nlMalloc(sizeof(IntroMovieScene), 8, false)) IntroMovieScene();
+         break;
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
+     case SCENE_CREDITS:
+         newHandler = new (nlMalloc(sizeof(CreditScene), 8, false)) CreditScene();
+         break;
+@@ -416,10 +424,12 @@ BaseSceneHandler* BaseGameSceneManager::Push(SceneList newscene, ScreenMovement
+     case SCENE_OPTIONS_CHEATS_LIST:
+         newHandler = new (nlMalloc(sizeof(SHOptionsCheatsList), 8, false)) SHOptionsCheatsList();
+         break;
+-    case SCENE_NAVIGATION:
++#endif
++    case (SceneList)29:
+         newHandler = new (nlMalloc(sizeof(SHNavigation), 8, false)) SHNavigation();
+         break;
+-    case SCENE_WII_CURSOR:
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
++    case (SceneList)30:
+         newHandler = new (nlMalloc(sizeof(SHNavigation), 8, false)) SHNavigation();
+         break;
+     case SCENE_ROAD_TO_STRIKERS_CUP:
+@@ -632,6 +642,11 @@ BaseSceneHandler* BaseGameSceneManager::Push(SceneList newscene, ScreenMovement
+     case OVERLAY_DEFENSIVE_PLAY:
+         newHandler = new (nlMalloc(sizeof(DefensivePlayOverlay), 8, false)) DefensivePlayOverlay();
+         break;
++#endif
++#if defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
++    default:
++        throw std::logic_error("Frontend sequence diagnostic reached an unqualified original scene factory case");
++#endif
+     }
+ 
+     FESceneManager::Instance()->QueueScenePush(newHandler, filename, &VirtualAllocator);
+diff --git a/src/Game/GameInfo.cpp b/src/Game/GameInfo.cpp
+index 7b56bda..ecd7411 100644
+--- a/src/Game/GameInfo.cpp
++++ b/src/Game/GameInfo.cpp
+@@ -429,7 +429,9 @@ void GameInfoManager::SetupGameFromConfig()
+ void GameInfoManager::ClearGameSettingsOverride()
+ {
+     mUseCurGameSettings = 0;
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
+     mUserInfo.mAudioOptions.ApplySettings();
++#endif // unqualified original AudioSystem/factory settings endpoint omitted in this diagnostic
+ }
+ 
+ void GameInfoManager::ApplyDifficultySettings()
+diff --git a/src/Game/Render/FrontEndPresentation.cpp b/src/Game/Render/FrontEndPresentation.cpp
+index 038bdb4..3042379 100644
+--- a/src/Game/Render/FrontEndPresentation.cpp
++++ b/src/Game/Render/FrontEndPresentation.cpp
+@@ -1,4 +1,7 @@
+ #include "NL/nlDLListContainer.inl"
++#if defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
++#include <stdexcept>
++#endif
+ #include "Game/Render/FrontEndPresentation.h"
+ 
+ #include "Game/GameSceneManager.h"
+diff --git a/src/Game/Render/FrontEndPresentation_interp.cpp b/src/Game/Render/FrontEndPresentation_interp.cpp
+index ceb3bd9..303c679 100644
+--- a/src/Game/Render/FrontEndPresentation_interp.cpp
++++ b/src/Game/Render/FrontEndPresentation_interp.cpp
+@@ -12,9 +12,11 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+ {
+     switch (function)
+     {
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
+     case 0:
+         NetTournManager::Instance()->DetachTournamentTrophy();
+         break;
++
+     case 1:
+     {
+         bool value = m_SP[-1] != 0;
+@@ -36,15 +38,19 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+         FEModelManager::Instance()->CreateModel(FE_MODEL_IMPOSTOR, MSCHARGED_FE_VM_STRING(name), side, value, 0, 0, alternate);
+         break;
+     }
++
+     case 2:
+         FEModelManager::Instance()->ReleaseImpostors();
+         break;
++
+     case 3:
+         NetTournManager::Instance()->DestroyTournamentTrophy();
+         break;
++
+     case 4:
+         CupManager::s_pInstance->ShowRoundNews();
+         break;
++
+     case 5:
+     {
+         unsigned int value = m_SP[-1];
+@@ -56,6 +62,7 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+         }
+         break;
+     }
++
+     case 6:
+     {
+         unsigned int value = m_SP[-1];
+@@ -66,16 +73,21 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+         }
+         break;
+     }
++
+     case 7:
+         SetCupTrophiesVisible(false);
+         break;
++
++#endif
+     case 8:
+         StopWithUndo();
+         break;
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
+     case 9:
+         ++m_SP;
+         m_SP[-1] = g_e3_Build;
+         break;
++
+     case 10:
+     {
+         const char* animationName;
+@@ -102,10 +114,12 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+         }
+         break;
+     }
++
+     case 11:
+         ++m_SP;
+         m_SP[-1] = IsWidescreen();
+         break;
++
+     case 12:
+     {
+         const char* name = MSCHARGED_FE_VM_STRING(m_SP[-1]);
+@@ -113,9 +127,11 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+         DestroyFrontEndPresentationEmission(name);
+         break;
+     }
++
+     case 13:
+         BeginLoadTournamentTrophy();
+         break;
++
+     case 14:
+     {
+         const char* name = MSCHARGED_FE_VM_STRING(m_SP[-1]);
+@@ -123,6 +139,7 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+         DisableFrontEndPresentationEmission(name);
+         break;
+     }
++
+     case 15:
+     {
+         const char* name = MSCHARGED_FE_VM_STRING(m_SP[-1]);
+@@ -133,6 +150,7 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+         camera->m_EndOfAnimationCallback = OnCameraAnimationFinished;
+         break;
+     }
++
+     case 16:
+     {
+         ePlayMode playMode = (ePlayMode)m_SP[-1];
+@@ -142,6 +160,7 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+         SetWorldAnimation(objectName, animationName, playMode);
+         break;
+     }
++
+     case 17:
+     {
+         float value = *(float*)&m_SP[-1];
+@@ -156,6 +175,7 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+         }
+         break;
+     }
++
+     case 18:
+     {
+         unsigned int argument1 = m_SP[-1];
+@@ -169,9 +189,11 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+         }
+         break;
+     }
++
+     case 19:
+         FEAudio::PlayAnimAudioEvent(0xB60A9CC0, 0, 0, true);
+         break;
++
+     case 20:
+     {
+         unsigned int event = m_SP[-1];
+@@ -179,6 +201,7 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+         FEAudio::PlayAnimAudioEvent(event, 0, 0, true);
+         break;
+     }
++
+     case 21:
+     {
+         float duration = *(float*)&m_SP[-1];
+@@ -187,6 +210,7 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+         mCameraTransitionFinished = false;
+         break;
+     }
++
+     case 22:
+     {
+         unsigned int childName = m_SP[-1];
+@@ -203,6 +227,7 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+         }
+         break;
+     }
++
+     case 23:
+     {
+         bool value = m_SP[-1] != 0;
+@@ -217,6 +242,7 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+         mCameraTransitionFinished = false;
+         break;
+     }
++
+     case 24:
+     {
+         bool value = m_SP[-1] != 0;
+@@ -239,6 +265,7 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+         mCameraTransitionFinished = false;
+         break;
+     }
++
+     case 25:
+     {
+         int value1 = (int)m_SP[-1];
+@@ -247,9 +274,11 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+         GameSceneManager::Instance()->Push((SceneList)value0, (ScreenMovement)value1, false);
+         break;
+     }
++
+     case 26:
+         GameSceneManager::Instance()->Push(SCENE_CHOOSE_SIDES_STRIKER_CUP, SCREEN_FORWARD, false);
+         break;
++
+     case 27:
+     {
+         const char* name = MSCHARGED_FE_VM_STRING(m_SP[-1]);
+@@ -261,6 +290,7 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+         }
+         break;
+     }
++
+     case 28:
+     {
+         float time = *(float*)&m_SP[-1];
+@@ -268,6 +298,7 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+         GetCurrentAnimatedCamera()->SetAnimationTime(time, true);
+         break;
+     }
++
+     case 29:
+     {
+         cAnimCamera* camera = GetCurrentAnimatedCamera();
+@@ -275,6 +306,7 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+         camera->SetAnimationTime(time, true);
+         break;
+     }
++
+     case 30:
+     {
+         unsigned int value = m_SP[-1];
+@@ -287,6 +319,7 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+         }
+         break;
+     }
++
+     case 31:
+     {
+         unsigned int childName = m_SP[-1];
+@@ -303,6 +336,7 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+         }
+         break;
+     }
++
+     case 32:
+     {
+         float time = *(float*)&m_SP[-1];
+@@ -310,6 +344,7 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+         mWaitTime = time;
+         break;
+     }
++
+     case 33:
+     {
+         bool value = m_SP[-1] != 0;
+@@ -322,6 +357,7 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+         }
+         break;
+     }
++
+     case 34:
+     {
+         const char* name = MSCHARGED_FE_VM_STRING(m_SP[-1]);
+@@ -333,6 +369,7 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+         }
+         break;
+     }
++
+     case 35:
+     {
+         bool cyclic = m_SP[-1] != 0;
+@@ -344,30 +381,38 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+         }
+         break;
+     }
++
+     case 36:
+         SetCupTrophiesVisible(true);
+         break;
++
+     case 37:
+         ShowCupAwardRewardsPopup();
+         break;
++
+     case 38:
+         ShowCupBrickWallNews();
+         break;
++
+     case 39:
+         ShowCupRulesPopup();
+         break;
++
+     case 40:
+         ShowCupGoldenBootNews();
+         break;
++
+     case 41:
+         if (SHNavigation* scene = GetNavigationScene())
+         {
+             scene->StartTransition();
+         }
+         break;
++
+     case 42:
+         StartFrontEndPresentationMusic();
+         break;
++
+     case 43:
+     {
+         const char* name = MSCHARGED_FE_VM_STRING(m_SP[-1]);
+@@ -375,12 +420,14 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+         EnableFrontEndPresentationEmission(name);
+         break;
+     }
++
+     case 44:
+         if (!mCameraFinished)
+             StopWithUndo();
+         else
+             mCameraFinished = false;
+         break;
++
+     case 45:
+     {
+         const char* name = MSCHARGED_FE_VM_STRING(m_SP[-1]);
+@@ -392,18 +439,21 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+         }
+         break;
+     }
++
+     case 46:
+         if (!mCameraTransitionFinished)
+             StopWithUndo();
+         else
+             mCameraTransitionFinished = false;
+         break;
++
+     case 47:
+         if (SaveEnabled && InOperation)
+         {
+             StopWithUndo();
+         }
+         break;
++
+     case 48:
+         mWaitTime -= mDeltaTime;
+         if (mWaitTime > 0.0f)
+@@ -411,6 +461,7 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+         else
+             mWaitTime = 0.0f;
+         break;
++
+     case 49:
+     {
+         const char* name = MSCHARGED_FE_VM_STRING(m_SP[-1]);
+@@ -421,6 +472,7 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+         }
+         break;
+     }
++
+     case 50:
+     {
+         const char* name = MSCHARGED_FE_VM_STRING(m_SP[-1]);
+@@ -439,6 +491,7 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+         }
+         break;
+     }
++
+     case 51:
+         if (IsTournamentTrophyLoaded())
+             FinishLoadTournamentTrophy();
+@@ -448,6 +501,13 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+     default:
+         nlBreak();
+         break;
++#endif
++#if defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
++    default:
++        nlPrintf("Frontend sequence unqualified presentation service: %u\n", function);
++        throw std::logic_error("Frontend sequence diagnostic reached unqualified presentation/camera/effects dispatcher");
++#endif
++
+     }
+ }
+ 
+diff --git a/src/Game/SH/SHBootLoading.cpp b/src/Game/SH/SHBootLoading.cpp
+index bdb7026..de58837 100644
+--- a/src/Game/SH/SHBootLoading.cpp
++++ b/src/Game/SH/SHBootLoading.cpp
+@@ -279,7 +279,9 @@ void BootLoadingScene::Update(float fDeltaT)
+         {
+             mPhase = PhaseFinished;
+             mElapsedTime = 0.0f;
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
+             g_pAudioSystem->GetBundleManager()->GetSoundMap()->UnloadBank(0x17);
++#endif // normal AX NLG sound bank is omitted in this diagnostic
+         }
+     }
+     else if (mPhase == PhaseFinished)
+@@ -323,7 +325,9 @@ void BootLoadingScene::SetPhaseSlide()
+         break;
+     case PhaseDeveloperLogo:
+         mPresentation->SetActiveSlide("NLG", true);
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
+         FEAudio::PlaySound(0x17, 0xDE83984E, 0, 0);
++#endif // normal AX NLG sound cue is omitted in this diagnostic
+         break;
+     }
+     if (mHomeButtonWarning != 0)
+diff --git a/src/Game/SH/SHMoviePlayer.cpp b/src/Game/SH/SHMoviePlayer.cpp
+index 94e7074..2718acf 100644
+--- a/src/Game/SH/SHMoviePlayer.cpp
++++ b/src/Game/SH/SHMoviePlayer.cpp
+@@ -42,7 +42,7 @@ MoviePlayerScene::MoviePlayerScene()
+     typedef Detail::MemFunImpl<void, void (MoviePlayerScene::*)()> MemFunImpl_MoviePlayerScene_v;
+     typedef BindExp1<void, MemFunImpl_MoviePlayerScene_v, MoviePlayerScene*> BindExp1_MoviePlayerScene_v;
+     mMovieFilename[0] = 0;
+-#if !defined(MSCHARGED_DIAGNOSTIC_CREDITS_SCENE)
++#if !defined(MSCHARGED_DIAGNOSTIC_CREDITS_SCENE) || defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
+     if (GameSceneManager::s_pInstance)
+     {
+         mGameSceneManager = GameSceneManager::s_pInstance;
+@@ -51,6 +51,8 @@ MoviePlayerScene::MoviePlayerScene()
+     {
+         mGameSceneManager = g_pOverlayManager;
+     }
++#endif // actual scene-manager selection is retained
++#if !defined(MSCHARGED_DIAGNOSTIC_CREDITS_SCENE)
+     FindEvent<NoEventData>("HBMHide", -1)->Add(Function<FnVoidVoid>(BindExp1_MoviePlayerScene_v(MemFun(&MoviePlayerScene::OnHBMHide), this)), (EventOwnerHandle)&mHBMHideConnection, -1);
+ #endif
+ }
+@@ -256,8 +258,10 @@ void IntroMovieScene::ResetMoviePlayer()
+         MovieStop();
+         mMovieStarted = false;
+     }
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
+     BasicStadium* pStadium = BasicStadium::GetCurrentStadium();
+     pStadium->m_bRenderingEnabled = false;
++#endif // the diagnostic has no stadium object to change
+     m_padB4 = 0.0f;
+     mMovieFinished = false;
+     mTransitionPending = false;
+@@ -266,8 +270,10 @@ void IntroMovieScene::ResetMoviePlayer()
+ void IntroMovieScene::OnMoviePlaybackEnded()
+ {
+     GameSceneManager::s_pInstance->Push(mNextScene, SCREEN_NOTHING, true);
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
+     BasicStadium* pStadium = BasicStadium::GetCurrentStadium();
+     pStadium->m_bRenderingEnabled = true;
++#endif // the diagnostic has no stadium object to change
+     SetSyncedDecode(false);
+ }
+ 
+@@ -292,7 +298,9 @@ void IntroMovieScene::Update(float fDeltaT)
+                 mMovieFinished = true;
+                 FrontEndPresentation::GetInstance()->Call("TransitionFromMovieToTitleScreen");
+                 mTransitionPending = true;
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
+                 BasicStadium::GetCurrentStadium()->m_bRenderingEnabled = true;
++#endif // the diagnostic has no stadium object to change
+                 SetSyncedDecode(false);
+             }
+         }
+diff --git a/src/Game/SH/SHNavigation.cpp b/src/Game/SH/SHNavigation.cpp
+index e023826..3a8d01f 100644
+--- a/src/Game/SH/SHNavigation.cpp
++++ b/src/Game/SH/SHNavigation.cpp
+@@ -4,6 +4,10 @@
+ #include "NL/plat/PlatPadStatus.h"
+ #include "Game/SH/SHNavigation.h"
+ #include "Game/BaseGameSceneManager.h"
++#include "Game/BaseSceneHandler.inl"
++#include "Game/GameInfo.inl"
++#include "Game/FE/fePresentation.inl"
++#include "Game/FE/tlInstance.inl"
+ 
+ #include "Game/DB/CharacterInfo.h"
+ #include "Game/FE/feFinder.h"
+diff --git a/src/Game/main.cpp b/src/Game/main.cpp
+index 1bd16f1..722def4 100644
+--- a/src/Game/main.cpp
++++ b/src/Game/main.cpp
+@@ -8,6 +8,11 @@
+ #endif
+ #if defined(MSCHARGED_DIAGNOSTIC_MAIN_FRONTEND_SCENE)
+ #include "Game/SH/SHCredits.h"
++#if defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
++#include "Game/AsyncLoading.h"
++#include "Game/FE/FEAudio.h"
++extern "C" void ChargedDiagnosticAdvanceFrontendOwner();
++#endif
+ #if defined(MSCHARGED_DIAGNOSTIC_CREDITS_MOVIE)
+ #include "Game/Sys/movie.h"
+ #endif
+@@ -219,7 +224,11 @@ static ProfilerTask profilerTask;
+ static ResetTask resetTask;
+ static MemCheckTask memCheckTask;
+ static TextWindowTask textWindowTask;
++#endif // unrelated diagnostic task statics remain omitted
++#if !defined(MSCHARGED_DIAGNOSTIC_MAIN_BOOTSTRAP) || defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
+ static FEDPDTask feDPDTask;
++#endif
++#if !defined(MSCHARGED_DIAGNOSTIC_MAIN_BOOTSTRAP)
+ static FlashMemoryTask flashMemoryTask;
+ 
+ 
+@@ -584,7 +593,11 @@ static void Initialize()
+ 
+     glxSetDrawSyncTimeout(1000.0f);
+     InitializeDispatchEventsTask();
++#endif // unrelated configuration/loading requests remain omitted
++#if !defined(MSCHARGED_DIAGNOSTIC_MAIN_BOOTSTRAP) || defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
+     nlTaskManager::Startup(0x10000);
++#endif
++#if !defined(MSCHARGED_DIAGNOSTIC_MAIN_BOOTSTRAP)
+     sLoadingTask.Start();
+     GetEmissionManager();
+     EmissionManager::SetResourceBudget(1, 250);
+@@ -657,10 +670,14 @@ static void Initialize()
+     tDebugPrintManager::Print(DC_NETWORK, "CountryCode = %d\n", countryCode);
+ #endif
+ 
++#endif // country-code logging remains omitted in the bootstrap
++#if !defined(MSCHARGED_DIAGNOSTIC_MAIN_BOOTSTRAP) || defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
+     if (GameInfoManager::s_pInstance == 0)
+     {
+         GameInfoManager::s_pInstance = new (8, false) GameInfoManager;
+     }
++#endif
++#if !defined(MSCHARGED_DIAGNOSTIC_MAIN_BOOTSTRAP)
+     if (CupManager::s_pInstance == 0)
+     {
+         CupManager::s_pInstance = new (8, false) CupManager;
+@@ -678,7 +695,11 @@ static void Initialize()
+     nlInitFileCache();
+     ReplayChoreo::Instance();
+     GetPresentation();
++#endif // unrelated replay/presentation tasks remain omitted
++#if !defined(MSCHARGED_DIAGNOSTIC_MAIN_BOOTSTRAP) || defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
+     FrontEndPresentation::GetInstance();
++#endif
++#if !defined(MSCHARGED_DIAGNOSTIC_MAIN_BOOTSTRAP)
+     ExcitementSystem::Instance();
+     AddTasks();
+ #endif // unrelated country/game/save/replay/task prerequisites
+@@ -920,6 +941,28 @@ int main()
+     // The original loading bytecode and GameSceneManager dispatch are omitted
+     // by this temporary diagnostic. Retain the same source-owned managers,
+     // pools, fonts and graphics established above; never initialize them twice.
++#if defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
++    // Named integration entry into the actual loader-owned boot resources and
++    // handler factory. Normal main/task/VM flow and the Credits mode are intact.
++    // Explicit diagnostic omission: normal frontend SFX still require the
++    // genuine GameAudio/effect-factory/AX predecessor. Use its real control
++    // method; THP mode0 movie PCM is independent and remains enabled.
++    FEAudio::EnableSounds(false);
++    BeginAsyncFrontEndResourceLoad(AsyncLoadingManager::Instance());
++    FESceneManager::Instance()->ForceImmediateStackProcessing();
++    while (!FESceneManager::Instance()->AreAllScenesValid())
++    {
++        nlServiceFileSystem();
++        FEResourceManager::Instance()->Run(0.0f);
++        OSYieldThread();
++    }
++    nlMatrix4 identity;
++    identity.SetIdentity();
++    UpdateLayerCameras(identity, identity, 4.0f / 3.0f, 0.4712389f,
++        4.0f / 3.0f, 0.4712389f);
++    nlPrintf("Original frontend endpoint diagnostic: boot handler ready; Intro waits on original Boot predicates\n");
++    return 85;
++#else
+     FEResourceManager* resources = FEResourceManager::Instance();
+     resources->LoadPermanentResourceBundle("art/fe/MainUI.Dmn", DiagnosticPermanentComplete);
+ #if defined(MSCHARGED_DIAGNOSTIC_MAIN_INPUT)
+@@ -954,6 +997,7 @@ int main()
+     // SceneCreated/credits.txt/resource completion owns all scene readiness.
+     nlPrintf("Original main selected Credits ready: state%d, phase%d.\n", credits->mFEScene->mState, credits->mPhase);
+     return 85;
++#endif
+ #else
+     return 83;
+ #endif
+@@ -1000,6 +1044,9 @@ extern "C" __attribute__((visibility("default"))) void charged_original_scene_fr
+     g_pFEInput->Update(delta);
+ #endif
+     FEResourceManager::Instance()->Run(delta);
++#if defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
++    ChargedDiagnosticAdvanceFrontendOwner();
++#endif
+     FESceneManager::Instance()->Update(delta);
+     FESceneManager::Instance()->RenderActiveScenes();
+ #if defined(MSCHARGED_DIAGNOSTIC_CREDITS_MOVIE)
+@@ -1029,6 +1076,9 @@ extern "C" __attribute__((visibility("default"))) void charged_original_scene_na
+     g_pFEInput->Update(delta);
+ #endif
+     FEResourceManager::Instance()->Run(delta);
++#if defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
++    ChargedDiagnosticAdvanceFrontendOwner();
++#endif
+     FESceneManager::Instance()->Update(delta);
+     FESceneManager::Instance()->RenderActiveScenes();
+ #if defined(MSCHARGED_DIAGNOSTIC_CREDITS_MOVIE)

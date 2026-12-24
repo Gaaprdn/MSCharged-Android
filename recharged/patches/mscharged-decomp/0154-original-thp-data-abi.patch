@@ -1,0 +1,502 @@
+Subject: Preserve original THPSimple with native Wii data and scalar ABI
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+
+Keep original initialization, movie selection, NL requests, preload/ring order,
+component dispatch, mixing, callback chaining and retail quirks. Adapt Wii32
+long arithmetic, the original64-byte workbuffer, exact48/20/12/16-byte THP
+records, four-byte big-endian frame words and pointer-width NL callbacks.
+Native decoding calls the actual prepared Aurora SDK interface. AI DMA/address,
+original positive readiness, GPU and decoder quarter-IDCT fidelity remain
+unqualified; no successful SDK or game substitute is supplied by this patch.
+
+Refreshed for decomp 9046e67a: upstream added THPSimpleSetMono and its mono
+mixing (not in EU revision 1) and moved the THP decoder declarations to
+revolution/thp_fwd.h, which gets the native branch (Aurora declares the
+decoder).
+
+diff --git a/include/RVL_SDK/thp/THPSimple.h b/include/RVL_SDK/thp/THPSimple.h
+index 322ad12..cea692d 100644
+--- a/include/RVL_SDK/thp/THPSimple.h
++++ b/include/RVL_SDK/thp/THPSimple.h
+@@ -5,25 +5,33 @@
+ #include <revolution/thp/THPInfo.h>
+ #include <revolution/thp_fwd.h>
+ 
++#ifdef MSCHARGED_NATIVE
++typedef s32 THPSimpleLong;
++typedef u32 THPSimpleUnsignedLong;
++#else
++typedef long THPSimpleLong;
++typedef unsigned long THPSimpleUnsignedLong;
++#endif
++
+ #ifdef __cplusplus
+ extern "C"
+ {
+ #endif
+ 
+-    int THPSimpleInit(long audioSystem);
++    int THPSimpleInit(THPSimpleLong audioSystem);
+ #if !defined(VERSION_R4QP01_REV1)
+     void THPSimpleSetMono(bool mono);
+ #endif
+     void THPSimpleQuit(void);
+     int THPSimpleOpen(const char* fileName);
+     int THPSimpleClose(void);
+-    unsigned long THPSimpleCalcNeedMemory(void);
++    THPSimpleUnsignedLong THPSimpleCalcNeedMemory(void);
+     int THPSimpleSetBuffer(unsigned char* buffer);
+-    int THPSimplePreLoad(long loop);
++    int THPSimplePreLoad(THPSimpleLong loop);
+     void THPSimpleAudioStart(void);
+     void THPSimpleAudioStop(void);
+     int THPSimpleLoadStop(void);
+-    long THPSimpleDecode(long audioTrack);
++    THPSimpleLong THPSimpleDecode(THPSimpleLong audioTrack);
+     int THPSimpleGetVideoInfo(THPVideoInfo* videoInfo);
+     s32 THPSimpleGetTotalFrame(void);
+ 
+diff --git a/libs/RVL_SDK/include/revolution/thp_fwd.h b/libs/RVL_SDK/include/revolution/thp_fwd.h
+index ed5c5b4..8a80c34 100644
+--- a/libs/RVL_SDK/include/revolution/thp_fwd.h
++++ b/libs/RVL_SDK/include/revolution/thp_fwd.h
+@@ -1,15 +1,25 @@
+ #ifndef REVOLUTION_THP_FWD_H
+ #define REVOLUTION_THP_FWD_H
+ 
++#ifdef MSCHARGED_NATIVE
++#include <revolution/types.h>
++// Aurora owns the canonical THP decoder declarations (fixed-width, const views).
++#include <dolphin/thp.h>
++#endif
++
+ #ifdef __cplusplus
+ extern "C" {
+ #endif
+ 
++#ifdef MSCHARGED_NATIVE
++int THPSimpleSetVolume(s32 volume, s32 time);
++#else
+ int THPInit(void);
+ long THPVideoDecode(void* file, void* tileY, void* tileU, void* tileV, void* work);
+ unsigned long THPAudioDecode(short* buffer, unsigned char* audioFrame, long flag);
+ 
+ int THPSimpleSetVolume(long volume, long time);
++#endif
+ 
+ #ifdef __cplusplus
+ }
+diff --git a/src/RVL_SDK/thp/THPSimple.cpp b/src/RVL_SDK/thp/THPSimple.cpp
+index 818bb40..223ad94 100644
+--- a/src/RVL_SDK/thp/THPSimple.cpp
++++ b/src/RVL_SDK/thp/THPSimple.cpp
+@@ -12,23 +12,28 @@
+ #include <revolution/thp/THPFile.h>
+ #include <string.h>
+ 
++#ifdef MSCHARGED_NATIVE
++#include "platform/thp_data_abi.h"
++#include <dolphin/thp.h>
++#endif
++
+ static void THPAudioMixCallback();
+ 
+ struct THPSimpleControlWork
+ {
+     /* 0x000 */ nlFile* fileInfo;
+     /* 0x004 */ char magic[4];
+-    /* 0x008 */ unsigned long version;
+-    /* 0x00C */ unsigned long bufSize;
+-    /* 0x010 */ unsigned long audioMaxSamples;
++    /* 0x008 */ THPSimpleUnsignedLong version;
++    /* 0x00C */ THPSimpleUnsignedLong bufSize;
++    /* 0x010 */ THPSimpleUnsignedLong audioMaxSamples;
+     /* 0x014 */ float frameRate;
+-    /* 0x018 */ unsigned long numFrames;
+-    /* 0x01C */ unsigned long firstFrameSize;
+-    /* 0x020 */ unsigned long movieDataSize;
+-    /* 0x024 */ unsigned long compInfoDataOffsets;
+-    /* 0x028 */ unsigned long offsetDataOffsets;
+-    /* 0x02C */ unsigned long movieDataOffsets;
+-    /* 0x030 */ unsigned long finalFrameDataOffsets;
++    /* 0x018 */ THPSimpleUnsignedLong numFrames;
++    /* 0x01C */ THPSimpleUnsignedLong firstFrameSize;
++    /* 0x020 */ THPSimpleUnsignedLong movieDataSize;
++    /* 0x024 */ THPSimpleUnsignedLong compInfoDataOffsets;
++    /* 0x028 */ THPSimpleUnsignedLong offsetDataOffsets;
++    /* 0x02C */ THPSimpleUnsignedLong movieDataOffsets;
++    /* 0x030 */ THPSimpleUnsignedLong finalFrameDataOffsets;
+     /* 0x034 */ THPFrameCompInfo compInfo;
+     /* 0x048 */ THPVideoInfo videoInfo;
+     /* 0x054 */ THPAudioInfo audioInfo;
+@@ -38,27 +43,33 @@ struct THPSimpleControlWork
+     /* 0x06D */ unsigned char audioState;
+     /* 0x06E */ unsigned char loop;
+     /* 0x06F */ unsigned char audioExist;
+-    /* 0x070 */ long curOffset;
++    /* 0x070 */ THPSimpleLong curOffset;
+     /* 0x074 */ int dvdError;
+-    /* 0x078 */ unsigned long readProgress;
+-    /* 0x07C */ long nextDecodeIndex;
+-    /* 0x080 */ long readIndex;
+-    /* 0x084 */ long readSize;
+-    /* 0x088 */ long totalReadFrame;
++    /* 0x078 */ THPSimpleUnsignedLong readProgress;
++    /* 0x07C */ THPSimpleLong nextDecodeIndex;
++    /* 0x080 */ THPSimpleLong readIndex;
++    /* 0x084 */ THPSimpleLong readSize;
++    /* 0x088 */ THPSimpleLong totalReadFrame;
+     /* 0x08C */ float curVolume;
+     /* 0x090 */ float targetVolume;
+     /* 0x094 */ float deltaVolume;
+-    /* 0x098 */ long rampCount;
++    /* 0x098 */ THPSimpleLong rampCount;
+     /* 0x09C */ THPReadBuffer readBuffer[10];
+     /* 0x114 */ THPTextureSet textureSet;
+     /* 0x124 */ THPAudioBuffer audioBuffer[6];
+-    /* 0x16C */ long audioDecodeIndex;
+-    /* 0x170 */ long audioOutputIndex;
++    /* 0x16C */ THPSimpleLong audioDecodeIndex;
++    /* 0x170 */ THPSimpleLong audioOutputIndex;
+ #if !defined(VERSION_R4QP01_REV1)
+     /* 0x174 */ unsigned char mono;
+ #endif
+ };
+ 
++#ifdef MSCHARGED_NATIVE
++static_assert(offsetof(THPSimpleControlWork, compInfo) - offsetof(THPSimpleControlWork, magic) == sizeof(THPHeader));
++static_assert(sizeof(THPSimpleLong) == 4);
++static_assert(sizeof(THPSimpleUnsignedLong) == 4);
++#endif
++
+ static THPSimpleControlWork SimpleControl;
+ static int Initialized;
+ static s32 SoundBufferIndex;
+@@ -66,7 +77,10 @@ static void (*OldAIDCallback)();
+ static s16* LastAudioBuffer;
+ static s16* CurAudioBuffer;
+ static s32 AudioSystem;
+-static long WorkBuffer[16] ALIGN(32);
++static THPSimpleLong WorkBuffer[16] ALIGN(32);
++#ifdef MSCHARGED_NATIVE
++static_assert(sizeof(WorkBuffer) == 64);
++#endif
+ static s16 SoundBuffer[2][192] ALIGN(32);
+ 
+ static unsigned short VolumeTable[128] = {
+@@ -200,11 +214,11 @@ static unsigned short VolumeTable[128] = {
+     0x8000,
+ };
+ 
+-static void __THPAsyncCancelCB(nlFile*, void*, unsigned int, unsigned long, void (*)(nlFile*, void*, unsigned int, unsigned long))
++static void __THPAsyncCancelCB(nlFile*, void*, unsigned int, nlFileAsyncParam, void (*)(nlFile*, void*, unsigned int, nlFileAsyncParam))
+ {
+ }
+ 
+-extern "C" int THPSimpleInit(long audioSystem)
++extern "C" int THPSimpleInit(THPSimpleLong audioSystem)
+ {
+     memset(&SimpleControl, 0, sizeof(SimpleControl));
+     LCEnable();
+@@ -256,8 +270,8 @@ extern "C" void THPSimpleQuit()
+ 
+ extern "C" int THPSimpleOpen(const char* fileName)
+ {
+-    long offset;
+-    long i;
++    THPSimpleLong offset;
++    THPSimpleLong i;
+ 
+     if (!Initialized)
+     {
+@@ -279,7 +293,11 @@ extern "C" int THPSimpleOpen(const char* fileName)
+     }
+ 
+     nlRead(SimpleControl.fileInfo, WorkBuffer, sizeof(WorkBuffer), 0);
++#ifdef MSCHARGED_NATIVE
++    mscharged::platform::ExpandTHPHeader(SimpleControl.magic, WorkBuffer);
++#else
+     memcpy(SimpleControl.magic, WorkBuffer, sizeof(THPHeader));
++#endif
+ 
+     if (strcmp(SimpleControl.magic, "THP") != 0)
+     {
+@@ -298,7 +316,11 @@ extern "C" int THPSimpleOpen(const char* fileName)
+     offset = SimpleControl.compInfoDataOffsets;
+     nlSeek(SimpleControl.fileInfo, offset, 0);
+     nlRead(SimpleControl.fileInfo, WorkBuffer, 0x20, 0);
++#ifdef MSCHARGED_NATIVE
++    mscharged::platform::ExpandTHPComponents(SimpleControl.compInfo, WorkBuffer);
++#else
+     memcpy(&SimpleControl.compInfo, WorkBuffer, sizeof(THPFrameCompInfo));
++#endif
+ 
+     offset += sizeof(THPFrameCompInfo);
+     SimpleControl.audioExist = 0;
+@@ -310,13 +332,21 @@ extern "C" int THPSimpleOpen(const char* fileName)
+         case 0:
+             nlSeek(SimpleControl.fileInfo, offset, 0);
+             nlRead(SimpleControl.fileInfo, WorkBuffer, 0x20, 0);
++#ifdef MSCHARGED_NATIVE
++            mscharged::platform::ExpandTHPVideo(SimpleControl.videoInfo, WorkBuffer);
++#else
+             memcpy(&SimpleControl.videoInfo, WorkBuffer, sizeof(THPVideoInfo));
++#endif
+             offset += sizeof(THPVideoInfo);
+             break;
+         case 1:
+             nlSeek(SimpleControl.fileInfo, offset, 0);
+             nlRead(SimpleControl.fileInfo, WorkBuffer, 0x20, 0);
++#ifdef MSCHARGED_NATIVE
++            mscharged::platform::ExpandTHPAudio(SimpleControl.audioInfo, WorkBuffer);
++#else
+             memcpy(&SimpleControl.audioInfo, WorkBuffer, sizeof(THPAudioInfo));
++#endif
+             offset += sizeof(THPAudioInfo);
+             SimpleControl.audioExist = 1;
+             break;
+@@ -379,16 +409,16 @@ extern "C" int THPSimpleClose()
+     return 0;
+ }
+ 
+-extern "C" unsigned long THPSimpleCalcNeedMemory()
++extern "C" THPSimpleUnsignedLong THPSimpleCalcNeedMemory()
+ {
+-    unsigned long size;
++    THPSimpleUnsignedLong size;
+     THPSimpleControlWork* ctrl = &SimpleControl;
+ 
+     if (ctrl->open)
+     {
+         size = ((ctrl->bufSize + 31) & ~31) * 10;
+ 
+-        unsigned long pixels = ctrl->videoInfo.xSize * ctrl->videoInfo.ySize;
++        THPSimpleUnsignedLong pixels = ctrl->videoInfo.xSize * ctrl->videoInfo.ySize;
+         size += (pixels + 31) & ~31;
+         size += ((pixels / 4) + 31) & ~31;
+         size += ((pixels / 4) + 31) & ~31;
+@@ -406,7 +436,7 @@ extern "C" unsigned long THPSimpleCalcNeedMemory()
+ 
+ extern "C" int THPSimpleSetBuffer(unsigned char* buffer)
+ {
+-    unsigned long i;
++    THPSimpleUnsignedLong i;
+     unsigned char* ptr;
+     PlatTexture* tex;
+ 
+@@ -447,7 +477,7 @@ extern "C" int THPSimpleSetBuffer(unsigned char* buffer)
+     return 1;
+ }
+ 
+-static void __THPSimpleDVDCallback(nlFile*, void*, unsigned int, unsigned long);
++static void __THPSimpleDVDCallback(nlFile*, void*, unsigned int, nlFileAsyncParam);
+ 
+ static inline void readFrameAsync()
+ {
+@@ -470,14 +500,18 @@ static inline void readFrameAsync()
+     nlReadAsync(SimpleControl.fileInfo, SimpleControl.readBuffer[SimpleControl.readIndex].ptr, SimpleControl.readSize, __THPSimpleDVDCallback, 0, 0);
+ }
+ 
+-static void __THPSimpleDVDCallback(nlFile*, void*, unsigned int, unsigned long)
++static void __THPSimpleDVDCallback(nlFile*, void*, unsigned int, nlFileAsyncParam)
+ {
+     SimpleControl.readProgress = 0;
+     SimpleControl.readBuffer[SimpleControl.readIndex].frameNumber = SimpleControl.totalReadFrame;
+     SimpleControl.totalReadFrame++;
+     SimpleControl.readBuffer[SimpleControl.readIndex].isValid = TRUE;
+     SimpleControl.curOffset += SimpleControl.readSize;
++#ifdef MSCHARGED_NATIVE
++    SimpleControl.readSize = mscharged::platform::ReadTHPSignedWord(SimpleControl.readBuffer[SimpleControl.readIndex].ptr);
++#else
+     SimpleControl.readSize = *(u32*)SimpleControl.readBuffer[SimpleControl.readIndex].ptr;
++#endif
+ 
+     SimpleControl.readIndex = (SimpleControl.readIndex + 1 >= 10) ? 0 : SimpleControl.readIndex + 1;
+ 
+@@ -486,10 +520,10 @@ static void __THPSimpleDVDCallback(nlFile*, void*, unsigned int, unsigned long)
+     readFrameAsync();
+ }
+ 
+-extern "C" int THPSimplePreLoad(long loop)
++extern "C" int THPSimplePreLoad(THPSimpleLong loop)
+ {
+-    unsigned long i;
+-    unsigned long readNum;
++    THPSimpleUnsignedLong i;
++    THPSimpleUnsignedLong readNum;
+ 
+     if (SimpleControl.open && SimpleControl.preFetchState == 0)
+     {
+@@ -504,15 +538,19 @@ extern "C" int THPSimplePreLoad(long loop)
+             nlSeek(SimpleControl.fileInfo, SimpleControl.curOffset, 0);
+             nlRead(SimpleControl.fileInfo, SimpleControl.readBuffer[SimpleControl.readIndex].ptr, SimpleControl.readSize, 0);
+ 
+-            long idx = SimpleControl.readIndex;
++            THPSimpleLong idx = SimpleControl.readIndex;
+             SimpleControl.curOffset += SimpleControl.readSize;
+-            SimpleControl.readSize = *(long*)SimpleControl.readBuffer[idx].ptr;
++#ifdef MSCHARGED_NATIVE
++            SimpleControl.readSize = mscharged::platform::ReadTHPSignedWord(SimpleControl.readBuffer[idx].ptr);
++#else
++            SimpleControl.readSize = *(THPSimpleLong*)SimpleControl.readBuffer[idx].ptr;
++#endif
+             SimpleControl.readBuffer[idx].isValid = 1;
+             SimpleControl.readBuffer[SimpleControl.readIndex].frameNumber = SimpleControl.totalReadFrame;
+             SimpleControl.readIndex = (SimpleControl.readIndex + 1 >= 10) ? 0 : SimpleControl.readIndex + 1;
+             SimpleControl.totalReadFrame++;
+ 
+-            if ((unsigned long)SimpleControl.totalReadFrame > SimpleControl.numFrames - 1)
++            if ((THPSimpleUnsignedLong)SimpleControl.totalReadFrame > SimpleControl.numFrames - 1)
+             {
+                 if (SimpleControl.loop == 1)
+                 {
+@@ -543,7 +581,7 @@ extern "C" void THPSimpleAudioStop()
+ 
+ extern "C" int THPSimpleLoadStop()
+ {
+-    long i;
++    THPSimpleLong i;
+ 
+     if (SimpleControl.open && SimpleControl.audioState == 0)
+     {
+@@ -589,7 +627,7 @@ extern "C" int THPSimpleLoadStop()
+ 
+ static inline int VideoDecode(unsigned char* videoFrame)
+ {
+-    long ret = THPVideoDecode(videoFrame, SimpleControl.textureSet.ytexture, SimpleControl.textureSet.utexture, SimpleControl.textureSet.vtexture, SimpleControl.thpWork);
++    THPSimpleLong ret = THPVideoDecode(videoFrame, SimpleControl.textureSet.ytexture, SimpleControl.textureSet.utexture, SimpleControl.textureSet.vtexture, SimpleControl.thpWork);
+     if (ret == 0)
+     {
+         SimpleControl.textureSet.frameNumber = SimpleControl.readBuffer[SimpleControl.nextDecodeIndex].frameNumber;
+@@ -608,25 +646,33 @@ static inline void checkPrefetch()
+     OSRestoreInterrupts(old);
+ }
+ 
+-extern "C" long THPSimpleDecode(long audioTrack)
++extern "C" THPSimpleLong THPSimpleDecode(THPSimpleLong audioTrack)
+ {
+     int old;
+-    unsigned long i;
++    THPSimpleUnsignedLong i;
+     unsigned char* ptr;
+-    unsigned long* compSizePtr;
+-    unsigned long sample;
++#ifdef MSCHARGED_NATIVE
++    const u8* compSizePtr;
++#else
++    THPSimpleUnsignedLong* compSizePtr;
++#endif
++    THPSimpleUnsignedLong sample;
+ 
+     do
+     {
+         if (SimpleControl.readBuffer[SimpleControl.nextDecodeIndex].isValid == 0)
+             break;
+ 
+-        compSizePtr = (unsigned long*)(SimpleControl.readBuffer[SimpleControl.nextDecodeIndex].ptr + 8);
++#ifdef MSCHARGED_NATIVE
++        compSizePtr = SimpleControl.readBuffer[SimpleControl.nextDecodeIndex].ptr + 8;
++#else
++        compSizePtr = (THPSimpleUnsignedLong*)(SimpleControl.readBuffer[SimpleControl.nextDecodeIndex].ptr + 8);
++#endif
+         ptr = SimpleControl.readBuffer[SimpleControl.nextDecodeIndex].ptr + SimpleControl.compInfo.numComponents * 4 + 8;
+ 
+         if (SimpleControl.audioExist != 0)
+         {
+-            if (audioTrack < 0 || (unsigned long)audioTrack >= SimpleControl.audioInfo.sndNumTracks)
++            if (audioTrack < 0 || (THPSimpleUnsignedLong)audioTrack >= SimpleControl.audioInfo.sndNumTracks)
+                 return 4;
+ 
+             if (SimpleControl.audioBuffer[SimpleControl.audioDecodeIndex].validSample == 0)
+@@ -640,7 +686,11 @@ extern "C" long THPSimpleDecode(long audioTrack)
+                             return 1;
+                         break;
+                     case 1:
++#ifdef MSCHARGED_NATIVE
++                        sample = THPAudioDecode(SimpleControl.audioBuffer[SimpleControl.audioDecodeIndex].buffer, ptr + mscharged::platform::ReadTHPWord(compSizePtr) * audioTrack, 0);
++#else
+                         sample = THPAudioDecode(SimpleControl.audioBuffer[SimpleControl.audioDecodeIndex].buffer, ptr + *compSizePtr * audioTrack, 0);
++#endif
+                         old = OSDisableInterrupts();
+                         SimpleControl.audioBuffer[SimpleControl.audioDecodeIndex].validSample = sample;
+                         SimpleControl.audioBuffer[SimpleControl.audioDecodeIndex].curPtr = SimpleControl.audioBuffer[SimpleControl.audioDecodeIndex].buffer;
+@@ -649,8 +699,13 @@ extern "C" long THPSimpleDecode(long audioTrack)
+                             SimpleControl.audioDecodeIndex = 0;
+                         break;
+                     }
++#ifdef MSCHARGED_NATIVE
++                    ptr += mscharged::platform::ReadTHPWord(compSizePtr);
++                    compSizePtr += sizeof(u32);
++#else
+                     ptr += *compSizePtr;
+                     compSizePtr++;
++#endif
+                 }
+             }
+             else
+@@ -669,8 +724,13 @@ extern "C" long THPSimpleDecode(long audioTrack)
+                         return 1;
+                     break;
+                 }
++#ifdef MSCHARGED_NATIVE
++                ptr += mscharged::platform::ReadTHPWord(compSizePtr);
++                compSizePtr += sizeof(u32);
++#else
+                 ptr += *compSizePtr;
+                 compSizePtr++;
++#endif
+             }
+         }
+ 
+@@ -684,12 +744,12 @@ extern "C" long THPSimpleDecode(long audioTrack)
+     return 2;
+ }
+ 
+-static void MixAudio(short* destination, short* source, unsigned long sample)
++static void MixAudio(short* destination, short* source, THPSimpleUnsignedLong sample)
+ {
+-    unsigned long requestSample;
+-    unsigned long i;
++    THPSimpleUnsignedLong requestSample;
++    THPSimpleUnsignedLong i;
+     unsigned short vol;
+-    long mix;
++    THPSimpleLong mix;
+     short* dst;
+     short* libsrc;
+     short* thpsrc;
+@@ -724,7 +784,7 @@ static void MixAudio(short* destination, short* source, unsigned long sample)
+                         SimpleControl.curVolume = SimpleControl.targetVolume;
+                     }
+ 
+-                    vol = VolumeTable[(long)SimpleControl.curVolume];
++                    vol = VolumeTable[(THPSimpleLong)SimpleControl.curVolume];
+ #if !defined(VERSION_R4QP01_REV1)
+                     if (SimpleControl.mono)
+                     {
+@@ -805,7 +865,7 @@ static void MixAudio(short* destination, short* source, unsigned long sample)
+                         SimpleControl.curVolume = SimpleControl.targetVolume;
+                     }
+ 
+-                    vol = VolumeTable[(long)SimpleControl.curVolume];
++                    vol = VolumeTable[(THPSimpleLong)SimpleControl.curVolume];
+                     mix = (vol * thpsrc[0]) >> 15;
+                     if (mix < -0x8000)
+                         mix = -0x8000;
+@@ -897,14 +957,14 @@ static void THPAudioMixCallback()
+     }
+ }
+ 
+-extern "C" int THPSimpleSetVolume(long vol, long time)
++extern "C" int THPSimpleSetVolume(THPSimpleLong vol, THPSimpleLong time)
+ {
+     THPSimpleControlWork* ctrl = &SimpleControl;
+ 
+     if (ctrl->open && ctrl->audioExist)
+     {
+         u32 rate = AIGetDSPSampleRate();
+-        long samplePerMs = 0x30;
++        THPSimpleLong samplePerMs = 0x30;
+         if (!rate)
+             samplePerMs = 0x20;
+ 

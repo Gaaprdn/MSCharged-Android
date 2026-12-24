@@ -1,0 +1,151 @@
+# Build APK Android langsung dari folder recharged/ yang sudah ada di repo (tanpa clone ulang recharged).
+# Optional repository secrets: KEYSTORE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD
+name: build
+
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: [ekstrak]
+    types: [completed]
+  push:
+    paths: [android/**, scripts/**, recharged/**, .github/workflows/build.yml]
+
+permissions:
+  contents: read
+
+env:
+  NDK_VERSION: 30.0.16248370
+  APK_NAME: MSCharged.apk
+
+jobs:
+  apk:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Extract zip (jika ada .zip di root repo)
+        run: |
+          N="$(find . -maxdepth 1 -name '*.zip' | wc -l)"
+          if [ "$N" -gt 1 ]; then echo "::error::Ada $N file .zip di root repo, sisakan tepat satu:"; ls ./*.zip; exit 1; fi
+          Z="$(find . -maxdepth 1 -name '*.zip' | head -1 || true)"
+          if [ -z "$Z" ]; then echo "Tidak ada .zip di root repo: memakai file repo apa adanya"; exit 0; fi
+          echo "Mengekstrak $Z (folder .github/ dan .git/ di dalam zip dilewati)"
+          python3 - "$Z" <<'PY'
+          import os, sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              names = [n for n in z.namelist() if not n.endswith('/')]
+              strip = ''
+              if 'scripts/build_apk.sh' not in names:
+                  tops = {n.split('/')[0] for n in names}
+                  if len(tops) == 1 and (next(iter(tops)) + '/scripts/build_apk.sh') in names:
+                      strip = next(iter(tops)) + '/'
+              count = 0
+              for n in names:
+                  r = n[len(strip):]
+                  if r.startswith(('.github/', '.git/', '__MACOSX/', '/')) or '..' in r.split('/'):
+                      continue
+                  d = os.path.dirname(r)
+                  if d:
+                      os.makedirs(d, exist_ok=True)
+                  with z.open(n) as src, open(r, 'wb') as dst:
+                      dst.write(src.read())
+                  count += 1
+          print('diekstrak', count, 'file')
+          PY
+          if [ -f HAPUS.txt ]; then
+            grep -E '^HAPUS: ' HAPUS.txt | sed -e 's/^HAPUS: //' -e 's/[[:space:]]*$//' | while IFS= read -r p; do
+              p="${p%/}"
+              case "$p" in
+                ""|.|/*|*..*|.git|.git/*|.github|.github/*|android|scripts|recharged|README.md|HAPUS.txt)
+                  echo "dilewati (dilindungi/tidak valid): $p"; continue;;
+              esac
+              if [ -e "$p" ]; then rm -rf -- "$p"; echo "dihapus: $p"; else echo "tidak ada: $p"; fi
+            done
+          fi
+
+      - name: Alat build
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build tcl
+          rustup target add aarch64-linux-android
+
+      - name: Siapkan dependensi eksternal (pin di recharged/recharged_pins.json)
+        run: |
+          echo "local-vendored-16f5ff41568f6d97f5b7d384be832187da3e70ab" | tee commit.txt
+          python3 scripts/fetch_submodules.py
+
+      - name: Configure dan build (NDK arm64)
+        run: |
+          set -o pipefail
+          NDK="$ANDROID_HOME/ndk/$NDK_VERSION"
+          if [ ! -d "$NDK" ]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION"
+          fi
+          BIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$BIN/aarch64-linux-android33-clang"
+          export CC_aarch64_linux_android="$BIN/aarch64-linux-android33-clang"
+          export AR_aarch64_linux_android="$BIN/llvm-ar"
+          export CFLAGS_aarch64_linux_android="--target=aarch64-linux-android33"
+          export CXXFLAGS_aarch64_linux_android="--target=aarch64-linux-android33"
+          cmake -S recharged --preset release -B recharged/build/android \
+            -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-33 \
+            -DBUILD_TESTING=OFF \
+            -DANDROID_STL=c++_shared \
+            -DANDROID_ALLOW_UNDEFINED_SYMBOLS=ON \
+            -DANDROID_ALLOW_UNDEFINED_VERSION_SCRIPT_SYMBOLS=ON \
+            -DMSCHARGED_BUILD_GX_CHECK=OFF \
+            "-DCMAKE_CXX_STANDARD_LIBRARIES=-latomic -lm -lz" \
+            -DRust_CARGO_TARGET=aarch64-linux-android 2>&1 | tee configure.log
+          cmake --build recharged/build/android --parallel 3 -- -k 0 2>&1 | tee build.log
+
+      - name: Periksa simbol libmain.so dan modul PAL
+        run: bash scripts/check_symbols.sh
+
+      - name: Siapkan keystore (opsional)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE64 || secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          else
+            echo "Keystore secret tidak diisi; build_apk.sh akan memakai keystore uji."
+          fi
+
+      - name: Buat APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: bash scripts/build_apk.sh 2>&1 | tee apk.log
+
+      - name: Catat skrip SDL milik Aurora
+        if: failure()
+        run: cp recharged/build/android/prepared/aurora/source/cmake/AuroraSDL3Provider.cmake aurora-sdl.txt || true
+
+      - name: Unggah APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: MSCharged-apk
+          path: ${{ env.APK_NAME }}
+
+      - name: Unggah log dan simbol
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: log-dan-simbol
+          path: |
+            commit.txt
+            configure.log
+            build.log
+            aurora-sdl.txt
+            cek-simbol.txt
+            launcher-main.cpp
+            session-log.cpp
+            sumber-modul
+            sumber-startup
+            apk.log
+          if-no-files-found: warn

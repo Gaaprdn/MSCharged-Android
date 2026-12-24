@@ -1,0 +1,286 @@
+From: mscharged-port
+Subject: [PATCH] Admit authored original BootLoadingToFE and script6 source prerequisites
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+
+Classification: named default-OFF selected original-source integration.
+Restore exact Async services for owned BootLoadingToFE/scripts6 and14,
+actual Particle task/Emission/cache source owners and original initial
+LoadingTask sequence dispatch. No standalone movie preload, copied game
+manager, fabricated source result, bytecode/IP/stack or ready-state write.
+Normal startup and earlier selected modes retain their original tokens.
+Later CleanBoot state remains the existing explicit cadence boundary.
+
+diff --git a/src/Game/AsyncLoading.cpp b/src/Game/AsyncLoading.cpp
+index ea9103b..8198397 100644
+--- a/src/Game/AsyncLoading.cpp
++++ b/src/Game/AsyncLoading.cpp
+@@ -288,6 +288,9 @@ void AsyncLoadingManager::DoFunctionCall(unsigned int functionIndex)
+     case 0:
+         LoadTrophyTemplates();
+         break;
++#endif // prior case0 remains outside this selected source gate
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE) \
++    || (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_BOOT_TO_FE))
+     case 1:
+     {
+         bool persistent = m_SP[-1] != 0;
+@@ -315,6 +318,9 @@ void AsyncLoadingManager::DoFunctionCall(unsigned int functionIndex)
+     case 3:
+         CreateFEResourcePool();
+         break;
++#endif
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE) \
++    || (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_BOOT_TO_FE))
+     case 4:
+     {
+         OnResourceLoadBegin(4);
+@@ -323,6 +329,8 @@ void AsyncLoadingManager::DoFunctionCall(unsigned int functionIndex)
+             requirements.entries, 2, "PersistentResourcePool");
+         break;
+     }
++#endif
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
+     case 5:
+         m_SP++;
+         m_SP[-1] = CharacterLoader::sInstance.ShareDuplicateAnimInventory();
+@@ -567,6 +575,9 @@ void AsyncLoadingManager::DoFunctionCall(unsigned int functionIndex)
+         break;
+ #endif
+ #if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
++#endif
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE) \
++    || (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_BOOT_TO_FE))
+     case 28:
+         SetLoadingComment("AsyncInitializeEmissionManager");
+         if (ParticleUpdateTask::sInstance->FinishLoading(sPersistentResourcePool))
+@@ -579,6 +590,8 @@ void AsyncLoadingManager::DoFunctionCall(unsigned int functionIndex)
+             StopWithUndo();
+         }
+         break;
++#endif
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
+     case 29:
+         CharacterLoader::sInstance.StartLoadingCaptainAudio();
+         break;
+@@ -642,11 +655,16 @@ void AsyncLoadingManager::DoFunctionCall(unsigned int functionIndex)
+         LoadFuzzyByteCode(GetFuzzyAIScriptFilename(), true);
+         FinishLoadingStep(this);
+         break;
++#endif
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE) \
++    || (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_BOOT_TO_FE))
+     case 41:
+         SetLoadingComment("AsyncStartLoadingEmissionManager");
+         ParticleUpdateTask::sInstance->StartLoading(false, false, false, true);
+         FinishLoadingStep(this);
+         break;
++#endif
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
+     case 42:
+         SetLoadingComment("AsyncStartLoadingGameFE");
+         sFrontEndTextureBundleData = 0;
+@@ -805,10 +823,15 @@ void AsyncLoadingManager::DoFunctionCall(unsigned int functionIndex)
+         FinishLoadingStepOrUndo(this,
+             CharacterLoader::sInstance.FinalizeLoadingHierarchy());
+         break;
++#endif
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE) \
++    || (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_BOOT_TO_FE))
+     case 76:
+         SetLoadingComment("FinalizeLoadingNPCTemplate");
+         FinishLoadingStepOrUndo(this, gNPCManager->FinishLoadNPCTemplate());
+         break;
++#endif
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
+     case 77:
+         SetLoadingComment("FinalizeLoadingSharedTextures");
+         FinishLoadingStepOrUndo(this,
+@@ -836,6 +859,9 @@ void AsyncLoadingManager::DoFunctionCall(unsigned int functionIndex)
+             StopWithUndo();
+         }
+         break;
++#endif
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE) \
++    || (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_BOOT_TO_FE))
+     case 81:
+     {
+         nlFileCache* fileCache = nlGetFileCache();
+@@ -843,6 +869,8 @@ void AsyncLoadingManager::DoFunctionCall(unsigned int functionIndex)
+         MovieInit();
+         break;
+     }
++#endif
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
+     case 82:
+         DestroyFEResourcePool();
+         break;
+@@ -994,10 +1022,15 @@ void AsyncLoadingManager::DoFunctionCall(unsigned int functionIndex)
+         m_SP++;
+         m_SP[-1] = CharacterLoader::sInstance.NeedsSharedTextures();
+         break;
++#endif
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE) \
++    || (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_BOOT_TO_FE))
+     case 108:
+         m_SP++;
+         m_SP[-1] = gNPCManager->SelectNextNPCTemplate();
+         break;
++#endif
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
+     case 109:
+         gNPCManager->CreateDiddyBanana();
+         break;
+@@ -1028,6 +1061,9 @@ void AsyncLoadingManager::DoFunctionCall(unsigned int functionIndex)
+     case 118:
+         fn_80111664();
+         break;
++#endif
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE) \
++    || (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_BOOT_TO_FE))
+     case 119:
+         m_SP++;
+         m_SP[-1] = true;
+@@ -1040,6 +1076,8 @@ void AsyncLoadingManager::DoFunctionCall(unsigned int functionIndex)
+         OnLoadingCheckpoint(checkpoint);
+         break;
+     }
++#endif
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
+     case 121:
+         ReplayManager::Instance()->ResetSnapshots();
+         break;
+@@ -1126,11 +1164,16 @@ void AsyncLoadingManager::DoFunctionCall(unsigned int functionIndex)
+         CharacterLoader::sInstance.StartLoadingHierarchy();
+         FinishLoadingStep(this);
+         break;
++#endif
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE) \
++    || (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_BOOT_TO_FE))
+     case 138:
+         SetLoadingComment("StartLoadingNPCTemplate");
+         gNPCManager->BeginLoadNPCTemplate();
+         FinishLoadingStep(this);
+         break;
++#endif
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
+     case 139:
+         SetLoadingComment("StartLoadingSharedTextures");
+         CharacterLoader::sInstance.StartLoadingSharedTextures();
+diff --git a/src/Game/Task/LoadingTask.cpp b/src/Game/Task/LoadingTask.cpp
+index 41ce41c..f52f8dd 100644
+--- a/src/Game/Task/LoadingTask.cpp
++++ b/src/Game/Task/LoadingTask.cpp
+@@ -34,7 +34,8 @@ void LoadingTask::Run(float dt)
+     FlickDetection::Update();
+ #endif // motion/flick startup remains unqualified
+ 
+-#if defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_BOOT_SCRIPT)
++#if defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_BOOT_SCRIPT) \
++    && !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_BOOT_TO_FE)
+     // Explicit selected function0, not a completed normal sequence.
+     // Original source owns the stage ticker and every VM resume/wait.
+     AsyncLoadingManager* loading = AsyncLoadingManager::Instance();
+@@ -43,7 +44,8 @@ void LoadingTask::Run(float dt)
+         throw std::logic_error("Selected Boot script0 reached an unqualified original loading owner/sequence");
+     if (!loading->IsFinished())
+         loading->Run();
+-#elif defined(MSCHARGED_DIAGNOSTIC_FRONTEND_TASK_CADENCE)
++#elif defined(MSCHARGED_DIAGNOSTIC_FRONTEND_TASK_CADENCE) \
++    && !(defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_BOOT_TO_FE))
+     // Same qualified original loader-owned Boot flags/predicate/initialization
+     // endpoint used by284; no VM completion or replacement manager result.
+     ChargedDiagnosticAdvanceFrontendOwner();
+@@ -76,7 +78,8 @@ void LoadingTask::StateTransition(unsigned int from, unsigned int to)
+     // script request is an explicit omission, not a fabricated result/state.
+     if (from != 0x00010000 || to != 0x00100000)
+         throw std::logic_error("Frontend task diagnostic reached an unqualified loading state transition");
+-#else
++#endif // retain the existing explicit later-stage diagnostic boundary
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_TASK_CADENCE) || (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_BOOT_TO_FE))
+     if (to == 0x00100000 && from == 0x00010000)
+     {
+         BeginBootToFrontEndLoading(AsyncLoadingManager::Instance());
+diff --git a/src/Game/main.cpp b/src/Game/main.cpp
+index 76f3302..8fc794a 100644
+--- a/src/Game/main.cpp
++++ b/src/Game/main.cpp
+@@ -231,6 +231,8 @@ static FrontEndTask frontEndTask;
+ static WorldUpdateTask worldUpdateTask;
+ static GameRenderTask gameRenderTask;
+ static MovieRenderTask movieRenderTask;
++#endif
++#if !defined(MSCHARGED_DIAGNOSTIC_MAIN_BOOTSTRAP) || (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_BOOT_TO_FE))
+ static ParticleUpdateTask particleUpdateTask;
+ #endif
+ #if !defined(MSCHARGED_DIAGNOSTIC_MAIN_BOOTSTRAP) || defined(MSCHARGED_DIAGNOSTIC_FRONTEND_TASK_CADENCE)
+@@ -624,11 +626,13 @@ static void Initialize()
+ #if !defined(MSCHARGED_DIAGNOSTIC_MAIN_BOOTSTRAP) || defined(MSCHARGED_DIAGNOSTIC_FRONTEND_TASK_CADENCE)
+     sLoadingTask.Start();
+ #endif
+-#if !defined(MSCHARGED_DIAGNOSTIC_MAIN_BOOTSTRAP)
++#if !defined(MSCHARGED_DIAGNOSTIC_MAIN_BOOTSTRAP) || (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_BOOT_TO_FE))
+     GetEmissionManager();
+     EmissionManager::SetResourceBudget(1, 250);
+     EmissionManager::ConfigureResource(3, "Character", 250);
+     EmissionManager::ConfigureResource(2, "StadiumEffects", 250);
++#endif // original emission owner/configuration admitted at its source position
++#if !defined(MSCHARGED_DIAGNOSTIC_MAIN_BOOTSTRAP)
+     ImpostorManager::GetInstance();
+     ClockManager::Initialize();
+ #endif // unrelated manager/audio boot; retain the source callback position
+@@ -725,8 +729,10 @@ static void Initialize()
+ #if !defined(MSCHARGED_DIAGNOSTIC_MAIN_BOOTSTRAP) || defined(MSCHARGED_DIAGNOSTIC_FRONTEND_FLASH)
+     nlFlashInitialize();
+ #endif
+-#if !defined(MSCHARGED_DIAGNOSTIC_MAIN_BOOTSTRAP)
++#if !defined(MSCHARGED_DIAGNOSTIC_MAIN_BOOTSTRAP) || (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_BOOT_TO_FE))
+     nlInitFileCache();
++#endif
++#if !defined(MSCHARGED_DIAGNOSTIC_MAIN_BOOTSTRAP)
+     ReplayChoreo::Instance();
+     GetPresentation();
+ #endif // unrelated replay/presentation tasks remain omitted
+@@ -814,7 +820,7 @@ static void AddTasks()
+     nlTaskManager::AddTask(&movieRenderTask, 11, (u32)-1);
+ #endif // unqualified unrelated task registration remains omitted
+     nlTaskManager::AddTask(&frontEndTask, 13, (u32)-1);
+-#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_TASK_CADENCE)
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_TASK_CADENCE) || (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_BOOT_TO_FE))
+     nlTaskManager::AddTask(&particleUpdateTask, 12, 0x0002001F);
+ #endif // unqualified unrelated task registration remains omitted
+ #if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_TASK_CADENCE) || defined(MSCHARGED_DIAGNOSTIC_GAME_AUDIO_TASK)
+@@ -837,7 +843,7 @@ static void AddTasks()
+     nlTaskManager::AddTask(
+         &flashMemoryTask, 13, (u32)-1);
+ #endif // unqualified unrelated task registration remains omitted
+-#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_TASK_CADENCE)
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_TASK_CADENCE) || (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_BOOT_TO_FE))
+     nlTaskManager::AddTask(nlGetFileCache(), 3, (u32)-1);
+ #endif // unqualified unrelated task registration remains omitted
+ #if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_TASK_CADENCE)
+@@ -1000,11 +1006,13 @@ int main()
+         || loading->mSequenceState != ASYNC_LOADING_IDLE
+         || !loading->IsFinished())
+         throw std::logic_error("Authored Boot script0 requires its actual NL bytecode callback and idle source owner");
++#if !(defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_BOOT_TO_FE))
+     // The genuine idle dispatcher owns stage ticker/comment writes.
+     // It does not select or report a completed normal boot sequence.
+     if (UpdateAsyncLoadingSequence(loading) != ASYNC_LOADING_NO_TRANSITION)
+         throw std::logic_error("Selected Boot script0 reached an unqualified normal loading sequence");
+     loading->CallFunctionAt(0);
++#endif // prior stage is selected only by the original state transition below
+     // Retain the existing selected Anark view and exact original
+     // main state request. Full camera/world bootstrap remains held.
+     nlMatrix4 identity;
+@@ -1012,7 +1020,11 @@ int main()
+     UpdateLayerCameras(identity, identity, 4.0f / 3.0f, 0.4712389f,
+         4.0f / 3.0f, 0.4712389f);
+     nlTaskManager::SetNextState(0x00100000);
++#if (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_BOOT_TO_FE))
++    nlPrintf("Original prior BootLoadingToFE diagnostic: actual initial state request owns the source effects/NPC/movie sequence\n");
++#else
+     nlPrintf("Original authored Boot script0 diagnostic: real bytecode loaded; source VM/font/Splash/Boot waits remain live\n");
++#endif
+     return 85;
+ #else
+     CreateLargeFEResourcePool();

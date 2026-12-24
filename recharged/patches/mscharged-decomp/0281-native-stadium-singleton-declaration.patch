@@ -1,0 +1,20 @@
+Subject: Match original stadium singleton linkage on native compilers
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+Classification: native compiler declaration compatibility only; Wii declaration unchanged.
+
+diff --git a/include/Game/Render/StadiumLoading.h b/include/Game/Render/StadiumLoading.h
+index 6f31ebc..7cf9e1c 100644
+--- a/include/Game/Render/StadiumLoading.h
++++ b/include/Game/Render/StadiumLoading.h
+@@ -87,7 +87,11 @@ void OnStadiumTemporaryResourceLoaded(void* data, unsigned long size, void* user
+ void OnStadiumModelResourceLoaded(void* data, unsigned long size, void* userData);
+ void OnStadiumEffectsLoaded(void* data, unsigned long size, void* userData);
+ 
++#if defined(MSCHARGED_NATIVE)
++extern "C" BasicStadium* pBasicStadiumInstance;
++#else
+ extern BasicStadium* pBasicStadiumInstance;
++#endif
+ extern StadiumModelEntry gStadiumModelEntries[22];
+ extern char gStadiumName[32];
+ extern char gStadiumResourcePath[256];

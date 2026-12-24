@@ -1,0 +1,134 @@
+From: mscharged-port contributors
+Subject: [PATCH] Select original frontend image packets and share image raster state
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+
+Select original textured glQuad3 packet construction and colour assignment.
+Native callers retain checked real texture ownership and submit through GLView
+without the console enum/pointer conversion. Untextured fallback and unrelated
+quad utilities remain unselected. Share unchanged FERender image raster setup;
+movie/grab service readiness is not supplied.
+
+diff --git a/include/Game/FE/FrontendImageState.h b/include/Game/FE/FrontendImageState.h
+new file mode 100644
+index 0000000..f87f6a5
+--- /dev/null
++++ b/include/Game/FE/FrontendImageState.h
+@@ -0,0 +1,19 @@
++#ifndef GAME_FE_FRONTEND_IMAGE_STATE_H
++#define GAME_FE_FRONTEND_IMAGE_STATE_H
++#include "NL/gl/glState.h"
++
++// Original FERender::RenderImageInstance state, shared by ordinary native images.
++// Dynamic movie/grab producers remain separate services, never placeholders.
++inline void FrontendImageRasterState(bool ordinary, unsigned long blend)
++{
++    glSetDefaultState(false);
++    glSetRasterState(GLS_Culling, 0);
++    if (ordinary)
++    {
++        glSetRasterState(GLS_AlphaBlend, blend);
++        glSetRasterState(GLS_AlphaTest, 1);
++        glSetRasterState(GLS_AlphaTestRef, 0);
++    }
++    glSetCurrentRasterState(glHandleizeRasterState());
++}
++#endif
+diff --git a/src/Game/FE/feRender.cpp b/src/Game/FE/feRender.cpp
+index 24223ea..bf8f509 100644
+--- a/src/Game/FE/feRender.cpp
++++ b/src/Game/FE/feRender.cpp
+@@ -1,5 +1,6 @@
+ #include "Game/FE/feRender.h"
+ #include "Game/FE/FrontendImageSteps.h"
++#include "Game/FE/FrontendImageState.h"
+ #include "Game/FE/FrontendLayoutSteps.h"
+ 
+ #include "Game/SharedStaticStorage.h"
+@@ -192,15 +193,7 @@ unsigned char FERender::RenderImageInstance(const TLImageInstance* pTLImageInsta
+     unsigned long textureHandle = pTexRes->GetTextureHandle();
+     nlVector2 uv[4];
+     FrontendImageUV(pTLImageInstance, pTexRes->m_uWidth, pTexRes->m_uHeight, uv);
+-    glSetDefaultState(false);
+-    glSetRasterState(GLS_Culling, 0);
+-    if (textureHandle != grabTex && textureHandle != movieTex)
+-    {
+-        glSetRasterState(GLS_AlphaBlend, pTLImageInstance->m_uAlphaBlendMode);
+-        glSetRasterState(GLS_AlphaTest, 1);
+-        glSetRasterState(GLS_AlphaTestRef, 0);
+-    }
+-    glSetCurrentRasterState(glHandleizeRasterState());
++    FrontendImageRasterState(textureHandle != grabTex && textureHandle != movieTex, pTLImageInstance->m_uAlphaBlendMode);
+ 
+     nlMatrix4 matTM = matrix;
+     const nlMatrix4& view = m_pRenderScene->m_matView;
+diff --git a/src/NL/gl/glDraw3.cpp b/src/NL/gl/glDraw3.cpp
+index 113525b..80bfc99 100644
+--- a/src/NL/gl/glDraw3.cpp
++++ b/src/NL/gl/glDraw3.cpp
+@@ -1,4 +1,7 @@
+ #include "NL/gl/glDraw3.h"
++#if defined(MSCHARGED_NATIVE)
++#include <stdexcept>
++#endif
+ #include "NL/gl/glTexture.h"
+ 
+ #include "Game/GL/GLTexturedColourMeshWriter.h"
+@@ -8,6 +11,7 @@
+ #include "Game/SharedStaticStorage.h"
+ 
+ 
++#if !defined(MSCHARGED_NATIVE)
+ bool glAttachQuad3(eGLView view, unsigned long count, glQuad3* quads)
+ {
+     int i = 0;
+@@ -31,11 +35,17 @@ bool glAttachQuad3(
+     return true;
+ }
+ 
++#endif
++
+ const glModel* glQuad3::GetModel() const
+ {
+     glModel* newModel = 0;
+     GLTexturedColourMeshWriter writer;
+     unsigned long texconfig = gl_GetCurrentStateBundle()->texconfig;
++#if defined(MSCHARGED_NATIVE)
++    if (!glIsFrameActive() || glNativeViewDispatchActive() || texconfig != 1)
++        throw std::logic_error("Native glQuad3 requires a collecting frame and an ordinary texture");
++#endif
+ 
+     if (glHasQuads())
+     {
+@@ -68,6 +78,7 @@ const glModel* glQuad3::GetModel() const
+         }
+     }
+ 
++#if !defined(MSCHARGED_NATIVE)
+     if (texconfig == 0)
+     {
+         glTextureBinding* state =
+@@ -79,6 +90,7 @@ const glModel* glQuad3::GetModel() const
+         state->unknown07 = 0;
+     }
+     else
++#endif
+     {
+         unsigned long textureState = glGetTextureState(GLTS_DiffuseWrap);
+         unsigned char wrapS = true;
+@@ -114,6 +126,7 @@ const glModel* glQuad3::GetModel() const
+     return newModel;
+ }
+ 
++#if !defined(MSCHARGED_NATIVE)
+ bool glQuad3::Attach(eGLView view, int stream)
+ {
+     ((GLView*)view)->AttachModel(GetModel(), stream);
+@@ -200,6 +213,8 @@ void glQuad3::SetupRotatedRectangle(float w, float h0, float h1,
+     m_colour[3].c[3] = 0xFF;
+ }
+ 
++#endif
++
+ void glQuad3::SetColour(const nlColour& c)
+ {
+     unsigned char r = c.c[0];

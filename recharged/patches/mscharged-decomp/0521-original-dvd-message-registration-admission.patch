@@ -1,0 +1,24 @@
+From: mscharged-port native source preparation
+Subject: [PATCH] Admit the original DVD-message callback registrations
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+Classification: explicit temporary original-main diagnostic admission.
+
+Select only the three literal original DVD-message/retry/all-clear registrations
+at their original Initialize position. The callback owner is whole unchanged
+LidOpenMessage.cpp in the existing frontend module. No callback body, error
+polling, loading request, native NL failure lifecycle or reset cadence changes.
+Normal source and the separate Credits diagnostic retain their existing profile.
+
+diff --git a/src/Game/main.cpp b/src/Game/main.cpp
+index 76e07c7..cd98096 100644
+--- a/src/Game/main.cpp
++++ b/src/Game/main.cpp
+@@ -553,7 +553,7 @@ static void Initialize()
+         nlBreak();
+     }
+ 
+-#if !defined(MSCHARGED_DIAGNOSTIC_MAIN_BOOTSTRAP)
++#if !defined(MSCHARGED_DIAGNOSTIC_MAIN_BOOTSTRAP) || defined(MSCHARGED_DIAGNOSTIC_FRONTEND_DVD_MESSAGES)
+     nlRegHandleDVDMessageCB(Function<void(int)>(DisplayDVDMessageSebring));
+     nlRegHandleDVDRetryingCB(Function<void(int)>(DisplayDVDMessageSebring));
+     nlRegHandleDVDAllClearCB(Function<void(int)>(DVDAllClearSebring));

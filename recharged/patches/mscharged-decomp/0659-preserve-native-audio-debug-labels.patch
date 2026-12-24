@@ -1,0 +1,29 @@
+# Upstream-base: 7a6bf165d9f1c5914181c079c7d4bfa7204f3509
+# Requires: reviewed 0654 native debug-string word carrier.
+
+diff --git a/src/Game/Audio/AudioRpc.cpp b/src/Game/Audio/AudioRpc.cpp
+index 6bedee8..7b5d270 100644
+--- a/src/Game/Audio/AudioRpc.cpp
++++ b/src/Game/Audio/AudioRpc.cpp
+@@ -63,7 +63,7 @@ static inline void UpdateAudioRpcRuntimeNode(AudioRpcRuntimeNode* node)
+ 
+     node->value = EvaluateAudioRpcCurve(node, slider->value);
+     node->valid = true;
+-    tDebugPrintManager::Print(DC_SOUND, sAudioRpcValueFormat, nlLookupDebugString(g_pDebugStringTable, (unsigned long)slider->definition->name), node->value);
++    tDebugPrintManager::Print(DC_SOUND, sAudioRpcValueFormat, nlLookupDebugString(g_pDebugStringTable, (MSCHARGED_DEBUG_STRING_WORD)slider->definition->name), node->value);
+ }
+ 
+ extern "C" AudioRpcController* ParseAudioRpcController(nlChunk* outer)
+diff --git a/src/Game/Audio/AudioSlider.cpp b/src/Game/Audio/AudioSlider.cpp
+index 0a518ab..e81717b 100644
+--- a/src/Game/Audio/AudioSlider.cpp
++++ b/src/Game/Audio/AudioSlider.cpp
+@@ -74,7 +74,7 @@ AudioSliderSet* AllocateLocalAudioSliders(AudioSliderTable* table, XSoundCueHand
+ 
+     AudioSliderDefinition* definition = table->globalDefinitions + table->localToGlobal[0];
+     AudioSlider* slider = set->sliders + definition->index;
+-    tDebugPrintManager::Print(DC_SOUND, "Slider name: %s\n", nlLookupDebugString(g_pDebugStringTable, (unsigned long)slider->definition->name));
++    tDebugPrintManager::Print(DC_SOUND, "Slider name: %s\n", nlLookupDebugString(g_pDebugStringTable, (MSCHARGED_DEBUG_STRING_WORD)slider->definition->name));
+     slider->SetTarget((float)owner->definition->activeCount, 0.0f);
+     slider->Update(0.0f, 1.0f);
+     return set;

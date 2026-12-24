@@ -1,0 +1,408 @@
+Subject: Share original async loading sequence, stage readiness and persistent pool inputs
+
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+
+Keep the original sequence switch and readiness/yield equations shared with a
+bounded native boot owner. Select source-defined pool requirements and original
+empty debug markers without selecting the full gameplay loading dispatcher.
+
+diff --git a/include/Game/AsyncLoadingSequence.inc b/include/Game/AsyncLoadingSequence.inc
+new file mode 100644
+index 0000000..b16808e
+--- /dev/null
++++ b/include/Game/AsyncLoadingSequence.inc
+@@ -0,0 +1,108 @@
++    case ASYNC_LOADING_BOOT_TO_FE_BEGIN:
++        manager->CallFunction(nlStringHash("BootLoadingToFE"));
++        manager->mSequenceState = ASYNC_LOADING_BOOT_TO_FE_RUN;
++        result = ASYNC_LOADING_RUNNING;
++        break;
++    case ASYNC_LOADING_BOOT_TO_FE_RUN:
++        manager->Run();
++        if (manager->IsFinished())
++        {
++            manager->mSequenceState = ASYNC_LOADING_IDLE;
++            result = ASYNC_LOADING_FE_READY;
++            completed = true;
++        }
++        else
++        {
++            result = ASYNC_LOADING_RUNNING;
++        }
++        break;
++    case ASYNC_LOADING_CLEAN_BOOT_BEGIN:
++        manager->CallFunction(nlStringHash("CleanBootShutdown"));
++        manager->mSequenceState = ASYNC_LOADING_CLEAN_BOOT_RUN;
++        result = ASYNC_LOADING_RUNNING;
++        break;
++    case ASYNC_LOADING_CLEAN_BOOT_RUN:
++        manager->Run();
++        if (manager->IsFinished())
++        {
++            manager->mSequenceState = ASYNC_LOADING_IDLE;
++            result = ASYNC_LOADING_CLEAN_BOOT_COMPLETE;
++            completed = true;
++        }
++        else
++        {
++            result = ASYNC_LOADING_RUNNING;
++        }
++        break;
++    case ASYNC_LOADING_FE_TO_GAME_BEGIN:
++        manager->CallFunction(nlStringHash("FELoadingToGame"));
++        manager->mSequenceState = ASYNC_LOADING_FE_TO_GAME_RUN;
++        result = ASYNC_LOADING_RUNNING;
++        break;
++    case ASYNC_LOADING_FE_TO_GAME_RUN:
++        manager->Run();
++        if (manager->IsFinished())
++        {
++            manager->mSequenceState = ASYNC_LOADING_IDLE;
++            result = ASYNC_LOADING_GAME_READY;
++            completed = true;
++        }
++        else
++        {
++            result = ASYNC_LOADING_RUNNING;
++        }
++        break;
++    case ASYNC_LOADING_GAME_TO_FE_BEGIN:
++        manager->CallFunction(nlStringHash("GameLoadingToFE"));
++        manager->mSequenceState = ASYNC_LOADING_GAME_TO_FE_RUN;
++        result = ASYNC_LOADING_RUNNING;
++        break;
++    case ASYNC_LOADING_GAME_TO_FE_RUN:
++        manager->Run();
++        if (manager->IsFinished())
++        {
++            manager->mSequenceState = ASYNC_LOADING_IDLE;
++            result = ASYNC_LOADING_RETURN_TO_FE;
++            completed = true;
++        }
++        else
++        {
++            result = ASYNC_LOADING_RUNNING;
++        }
++        break;
++    case ASYNC_LOADING_BOOT_TO_GAME_BEGIN:
++        manager->CallFunction(nlStringHash("BootLoadingToGame"));
++        manager->mSequenceState = ASYNC_LOADING_BOOT_TO_GAME_RUN;
++        result = ASYNC_LOADING_RUNNING;
++        break;
++    case ASYNC_LOADING_BOOT_TO_GAME_RUN:
++        manager->Run();
++        if (manager->IsFinished())
++        {
++            manager->mSequenceState = ASYNC_LOADING_IDLE;
++            result = ASYNC_LOADING_STADIUM_OR_GAME_READY;
++            completed = true;
++        }
++        else
++        {
++            result = ASYNC_LOADING_RUNNING;
++        }
++        break;
++    case ASYNC_LOADING_STADIUM_VIEWER_BEGIN:
++        manager->CallFunction(nlStringHash("BootLoadingToStadiumViewer"));
++        manager->mSequenceState = ASYNC_LOADING_STADIUM_VIEWER_RUN;
++        result = ASYNC_LOADING_RUNNING;
++        break;
++    case ASYNC_LOADING_STADIUM_VIEWER_RUN:
++        manager->Run();
++        if (manager->IsFinished())
++        {
++            manager->mSequenceState = ASYNC_LOADING_IDLE;
++            result = ASYNC_LOADING_STADIUM_OR_GAME_READY;
++            completed = true;
++        }
++        else
++        {
++            result = ASYNC_LOADING_RUNNING;
++        }
++        break;
+diff --git a/include/Game/AsyncLoadingShared.h b/include/Game/AsyncLoadingShared.h
+new file mode 100644
+index 0000000..c419a63
+--- /dev/null
++++ b/include/Game/AsyncLoadingShared.h
+@@ -0,0 +1,46 @@
++#ifndef GAME_ASYNC_LOADING_SHARED_H
++#define GAME_ASYNC_LOADING_SHARED_H
++#include "Game/AsyncLoading.h"
++#include "NL/gl/glMemory.h"
++#include "NL/nlString.h"
++
++struct PersistentResourceRequirements
++{
++    GLMemoryRequirement entries[2];
++};
++extern PersistentResourceRequirements gPersistentResourceRequirements;
++void OnResourceLoadBegin(int);
++void OnLoadingCheckpoint(const char*);
++
++// Shared original stage yield/readiness comparison. The caller supplies the
++// original ticker difference; separating acquisition permits deterministic
++// qualification without replacing the runtime clock.
++template<class Manager>
++inline void FinishAsyncLoadingStep(Manager* manager, float elapsed, float threshold)
++{
++    if (elapsed > threshold)
++    {
++        manager->StopWithoutUndo();
++    }
++}
++template<class Manager>
++inline void FinishAsyncLoadingStepOrUndo(Manager* manager, bool finished, float elapsed, float threshold)
++{
++    if (finished)
++    {
++        FinishAsyncLoadingStep(manager, elapsed, threshold);
++    }
++    else
++    {
++        manager->StopWithUndo();
++    }
++}
++template<class Manager>
++inline void AdvanceAsyncLoadingSequence(Manager* manager, int& result, bool& completed)
++{
++    switch (manager->mSequenceState)
++    {
++#include "Game/AsyncLoadingSequence.inc"
++    }
++}
++#endif
+diff --git a/src/Game/AsyncLoading.cpp b/src/Game/AsyncLoading.cpp
+index a39360d..d59b95a 100644
+--- a/src/Game/AsyncLoading.cpp
++++ b/src/Game/AsyncLoading.cpp
+@@ -147,8 +147,10 @@ void DestroyCharacters();
+ 
+ bool g_VerboseAudio;
+ bool g_bDumpMemoryStatsOnLoad;
++#ifndef MSCHARGED_NATIVE
+ float g_fScriptBlockingWarningMS = 50.0f;
+ float g_fYieldScriptBlockingTimeMS = 45.0f;
++#endif
+ 
+ static const char* sPreviousLoadingComment;
+ static BaseSceneHandler* sLoadingScene;
+@@ -187,12 +189,8 @@ static inline void ReleaseEventConnection(EventConnection** owner)
+         ((EventBase*)(*owner)->mEvent)->Disconnect(owner);
+     }
+ }
+-struct PersistentResourceRequirements
+-{
+-    GLMemoryRequirement entries[2];
+-};
+ 
+-extern PersistentResourceRequirements gPersistentResourceRequirements;
++#include "Game/AsyncLoadingShared.h"
+ 
+ static inline bool IsTeamInCurrentGame(int team)
+ {
+@@ -222,24 +220,15 @@ static inline bool IsSidekickInCurrentGame(eSidekickID sidekick)
+ 
+ static inline void FinishLoadingStep(AsyncLoadingManager* manager)
+ {
+-    if (nlGetTickerDifference(manager->mStageStartTick, nlGetTicker())
+-        > g_fYieldScriptBlockingTimeMS)
+-    {
+-        manager->StopWithoutUndo();
+-    }
++    FinishAsyncLoadingStep(manager, nlGetTickerDifference(manager->mStageStartTick, nlGetTicker()), g_fYieldScriptBlockingTimeMS);
+ }
+ 
+ static inline void FinishLoadingStepOrUndo(
+     AsyncLoadingManager* manager, bool finished)
+ {
+-    if (finished)
+-    {
+-        FinishLoadingStep(manager);
+-    }
+-    else
+-    {
+-        manager->StopWithUndo();
+-    }
++    FinishAsyncLoadingStepOrUndo(manager, finished,
++        finished ? nlGetTickerDifference(manager->mStageStartTick, nlGetTicker()) : 0.0f,
++        g_fYieldScriptBlockingTimeMS);
+ }
+ 
+ void OnAsyncSoundBankLoaded(AudioResourceLoadOwner*, void* context)
+@@ -1177,117 +1166,7 @@ u32 UpdateAsyncLoadingSequence(AsyncLoadingManager* manager)
+     manager->SetLoadingComment("No Loading Comment");
+ 
+     bool completed = false;
+-    switch (manager->mSequenceState)
+-    {
+-    case ASYNC_LOADING_BOOT_TO_FE_BEGIN:
+-        manager->CallFunction(nlStringHash("BootLoadingToFE"));
+-        manager->mSequenceState = ASYNC_LOADING_BOOT_TO_FE_RUN;
+-        result = ASYNC_LOADING_RUNNING;
+-        break;
+-    case ASYNC_LOADING_BOOT_TO_FE_RUN:
+-        manager->Run();
+-        if (manager->IsFinished())
+-        {
+-            manager->mSequenceState = ASYNC_LOADING_IDLE;
+-            result = ASYNC_LOADING_FE_READY;
+-            completed = true;
+-        }
+-        else
+-        {
+-            result = ASYNC_LOADING_RUNNING;
+-        }
+-        break;
+-    case ASYNC_LOADING_CLEAN_BOOT_BEGIN:
+-        manager->CallFunction(nlStringHash("CleanBootShutdown"));
+-        manager->mSequenceState = ASYNC_LOADING_CLEAN_BOOT_RUN;
+-        result = ASYNC_LOADING_RUNNING;
+-        break;
+-    case ASYNC_LOADING_CLEAN_BOOT_RUN:
+-        manager->Run();
+-        if (manager->IsFinished())
+-        {
+-            manager->mSequenceState = ASYNC_LOADING_IDLE;
+-            result = ASYNC_LOADING_CLEAN_BOOT_COMPLETE;
+-            completed = true;
+-        }
+-        else
+-        {
+-            result = ASYNC_LOADING_RUNNING;
+-        }
+-        break;
+-    case ASYNC_LOADING_FE_TO_GAME_BEGIN:
+-        manager->CallFunction(nlStringHash("FELoadingToGame"));
+-        manager->mSequenceState = ASYNC_LOADING_FE_TO_GAME_RUN;
+-        result = ASYNC_LOADING_RUNNING;
+-        break;
+-    case ASYNC_LOADING_FE_TO_GAME_RUN:
+-        manager->Run();
+-        if (manager->IsFinished())
+-        {
+-            manager->mSequenceState = ASYNC_LOADING_IDLE;
+-            result = ASYNC_LOADING_GAME_READY;
+-            completed = true;
+-        }
+-        else
+-        {
+-            result = ASYNC_LOADING_RUNNING;
+-        }
+-        break;
+-    case ASYNC_LOADING_GAME_TO_FE_BEGIN:
+-        manager->CallFunction(nlStringHash("GameLoadingToFE"));
+-        manager->mSequenceState = ASYNC_LOADING_GAME_TO_FE_RUN;
+-        result = ASYNC_LOADING_RUNNING;
+-        break;
+-    case ASYNC_LOADING_GAME_TO_FE_RUN:
+-        manager->Run();
+-        if (manager->IsFinished())
+-        {
+-            manager->mSequenceState = ASYNC_LOADING_IDLE;
+-            result = ASYNC_LOADING_RETURN_TO_FE;
+-            completed = true;
+-        }
+-        else
+-        {
+-            result = ASYNC_LOADING_RUNNING;
+-        }
+-        break;
+-    case ASYNC_LOADING_BOOT_TO_GAME_BEGIN:
+-        manager->CallFunction(nlStringHash("BootLoadingToGame"));
+-        manager->mSequenceState = ASYNC_LOADING_BOOT_TO_GAME_RUN;
+-        result = ASYNC_LOADING_RUNNING;
+-        break;
+-    case ASYNC_LOADING_BOOT_TO_GAME_RUN:
+-        manager->Run();
+-        if (manager->IsFinished())
+-        {
+-            manager->mSequenceState = ASYNC_LOADING_IDLE;
+-            result = ASYNC_LOADING_STADIUM_OR_GAME_READY;
+-            completed = true;
+-        }
+-        else
+-        {
+-            result = ASYNC_LOADING_RUNNING;
+-        }
+-        break;
+-    case ASYNC_LOADING_STADIUM_VIEWER_BEGIN:
+-        manager->CallFunction(nlStringHash("BootLoadingToStadiumViewer"));
+-        manager->mSequenceState = ASYNC_LOADING_STADIUM_VIEWER_RUN;
+-        result = ASYNC_LOADING_RUNNING;
+-        break;
+-    case ASYNC_LOADING_STADIUM_VIEWER_RUN:
+-        manager->Run();
+-        if (manager->IsFinished())
+-        {
+-            manager->mSequenceState = ASYNC_LOADING_IDLE;
+-            result = ASYNC_LOADING_STADIUM_OR_GAME_READY;
+-            completed = true;
+-        }
+-        else
+-        {
+-            result = ASYNC_LOADING_RUNNING;
+-        }
+-        break;
+-    }
++    AdvanceAsyncLoadingSequence(manager, result, completed);
+ 
+     if (result == ASYNC_LOADING_NO_TRANSITION)
+     {
+@@ -2271,6 +2150,8 @@ GlobalEventConnectionOwner::~GlobalEventConnectionOwner()
+     }
+ }
+ 
++#ifndef MSCHARGED_NATIVE
+ PersistentResourceRequirements gPersistentResourceRequirements = {
+     { { GLM_Header, 0x3C00 }, { GLM_TextureData, 0x390800 } },
+ };
++#endif
+diff --git a/src/Game/AsyncLoadingNative.cpp b/src/Game/AsyncLoadingNative.cpp
+new file mode 100644
+index 0000000..5fa6061
+--- /dev/null
++++ b/src/Game/AsyncLoadingNative.cpp
+@@ -0,0 +1,16 @@
++#include "Game/AsyncLoadingShared.h"
++
++float g_fScriptBlockingWarningMS = 50.0f;
++float g_fYieldScriptBlockingTimeMS = 45.0f;
++
++PersistentResourceRequirements gPersistentResourceRequirements = {
++    { { GLM_Header, 0x3C00 }, { GLM_TextureData, 0x390800 } },
++};
++
++void OnResourceLoadBegin(int)
++{
++}
++
++void OnLoadingCheckpoint(const char*)
++{
++}
+diff --git a/src/Game/Task/FixedUpdateTask.cpp b/src/Game/Task/FixedUpdateTask.cpp
+index 8a198b4..927242e 100644
+--- a/src/Game/Task/FixedUpdateTask.cpp
++++ b/src/Game/Task/FixedUpdateTask.cpp
+@@ -50,17 +50,21 @@ bool g_bRunSimAndRenderInLockStep;
+ static u16 sSimulationTimeType = 0xFFFF;
+ static u16 sTimeScaleType = 0xFFFF;
+ 
++#ifndef MSCHARGED_NATIVE
+ void OnResourceLoadBegin(int)
+ {
+ }
++#endif
+ 
+ void OnResourceUnloadEnd(int)
+ {
+ }
+ 
++#ifndef MSCHARGED_NATIVE
+ void OnLoadingCheckpoint(const char*)
+ {
+ }
++#endif
+ 
+ void OnResourceReloadBegin(int)
+ {

@@ -1,0 +1,56 @@
+Purpose: admit the literal source transition into CleanBoot and its original FE pool/bank endpoints.
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+Predecessor: exact actual prepared313, fa1e053, SDK46.
+Scope: native selected diagnostic only; world/Mii/later frontend services remain explicitly held.
+
+diff --git a/src/Game/AsyncLoading.cpp b/src/Game/AsyncLoading.cpp
+index 8198397..5011d5d 100644
+--- a/src/Game/AsyncLoading.cpp
++++ b/src/Game/AsyncLoading.cpp
+@@ -377,6 +377,9 @@ void AsyncLoadingManager::DoFunctionCall(unsigned int functionIndex)
+             StopWithUndo();
+         }
+         break;
++#endif
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE) \
++    || (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_CLEAN_BOOT))
+     case 10:
+         g_pAudioSystem->GetBundleManager()->GetSoundMap()->SelectGroup(1);
+         sPendingSoundBankLoads += gAudioEnabled ? 2 : 0;
+@@ -892,9 +895,14 @@ void AsyncLoadingManager::DoFunctionCall(unsigned int functionIndex)
+         }
+         mLoadingState = ASYNC_RESOURCES_LOADED;
+         break;
++#endif
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE) \
++    || (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_CLEAN_BOOT))
+     case 85:
+         InitializeFrontEndState1(this);
+         break;
++#endif
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
+     case 86:
+         InitializeFrontEndState2(this);
+         break;
+diff --git a/src/Game/Task/LoadingTask.cpp b/src/Game/Task/LoadingTask.cpp
+index f52f8dd..5b2a406 100644
+--- a/src/Game/Task/LoadingTask.cpp
++++ b/src/Game/Task/LoadingTask.cpp
+@@ -74,9 +74,15 @@ void LoadingTask::Run(float dt)
+ void LoadingTask::StateTransition(unsigned int from, unsigned int to)
+ {
+ #if defined(MSCHARGED_DIAGNOSTIC_FRONTEND_TASK_CADENCE)
+-    // Only the exact source initial state request is admitted. Its full Async
+-    // script request is an explicit omission, not a fabricated result/state.
++    // Only source-requested initial/prior-to-CleanBoot transitions are
++    // admitted. Later original frontend/game transitions remain held.
++#if defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_CLEAN_BOOT)
++    if ((from != 0x00010000 || to != 0x00100000)
++        && (from != 0x00100000 || to != 0x00080000)
++        )
++#else
+     if (from != 0x00010000 || to != 0x00100000)
++#endif
+         throw std::logic_error("Frontend task diagnostic reached an unqualified loading state transition");
+ #endif // retain the existing explicit later-stage diagnostic boundary
+ #if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_TASK_CADENCE) || (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_BOOT_TO_FE))

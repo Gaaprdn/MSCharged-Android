@@ -1,0 +1,66 @@
+From: mscharged-port source integration
+Subject: [PATCH] Select original platform and frontend input in main diagnostic
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+Classification: temporary named diagnostic selection; normal native/console tokens unchanged.
+Preserve original source decisions, callback/parser/input/movie ordering and recorded quirks.
+
+diff --git a/src/Game/main.cpp b/src/Game/main.cpp
+index eb9da3b..44070fe 100644
+--- a/src/Game/main.cpp
++++ b/src/Game/main.cpp
+@@ -586,7 +586,11 @@ static void Initialize()
+ #if !defined(MSCHARGED_DIAGNOSTIC_MAIN_BOOTSTRAP)
+     GLResourcePool* resourcePool = glGetCurrentResourcePool();
+     resourcePool->MarkResource();
++#endif
++#if !defined(MSCHARGED_DIAGNOSTIC_MAIN_BOOTSTRAP) || defined(MSCHARGED_DIAGNOSTIC_MAIN_INPUT)
+     InitPlatPad();
++#endif
++#if !defined(MSCHARGED_DIAGNOSTIC_MAIN_BOOTSTRAP)
+     g_pGameAudio = new (nlMalloc(sizeof(GameAudio), 8, false))
+         GameAudio;
+     g_pGameAudio->Initialize();
+@@ -894,6 +898,14 @@ int main()
+     // pools, fonts and graphics established above; never initialize them twice.
+     FEResourceManager* resources = FEResourceManager::Instance();
+     resources->LoadPermanentResourceBundle("art/fe/MainUI.Dmn", DiagnosticPermanentComplete);
++#if defined(MSCHARGED_DIAGNOSTIC_MAIN_INPUT)
++    // Selected original frontend loading endpoints (AsyncLoading), without
++    // inventing interpreter/task state. InitPlatPad and FEInput retain their
++    // original Initialize positions. Automatic task-state hot-swap/repeat
++    // reset remains omitted with the complete original task loop.
++    CreatePadBackends();
++    EnableAutoPressed();
++#endif
+     while (!sDiagnosticPermanentComplete)
+     {
+         nlServiceFileSystem();
+@@ -955,6 +967,14 @@ extern "C" __attribute__((visibility("default"))) void charged_original_scene_fr
+     glplatFrameAllocNextFrame();
+     glBeginFrame();
+     nlServiceFileSystem();
++#if defined(MSCHARGED_DIAGNOSTIC_MAIN_INPUT)
++    // Whole original UI-pad/FE methods selected from FixedUpdateTask and
++    // FrontEndTask. Full task scheduling/simulation/FlickDetection is omitted.
++    g_pPadManager->SetActivePadSet(0);
++    UpdatePlatPad(g_pPlatPadManager);
++    g_pPadManager->Update(delta);
++    g_pFEInput->Update(delta);
++#endif
+     FEResourceManager::Instance()->Run(delta);
+     FESceneManager::Instance()->Update(delta);
+     FESceneManager::Instance()->RenderActiveScenes();
+@@ -977,6 +997,13 @@ extern "C" __attribute__((visibility("default"))) void charged_original_scene_na
+     // The complete original task manager remains omitted by the main gate.
+     glBeginFrame();
+     nlServiceFileSystem();
++#if defined(MSCHARGED_DIAGNOSTIC_MAIN_INPUT)
++    // Same original source UI input endpoints as the unarmed comparison.
++    g_pPadManager->SetActivePadSet(0);
++    UpdatePlatPad(g_pPlatPadManager);
++    g_pPadManager->Update(delta);
++    g_pFEInput->Update(delta);
++#endif
+     FEResourceManager::Instance()->Run(delta);
+     FESceneManager::Instance()->Update(delta);
+     FESceneManager::Instance()->RenderActiveScenes();

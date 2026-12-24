@@ -1,0 +1,14 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="id.uji.recharged" android:versionCode="1" android:versionName="0.1">
+  <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="35"/>
+  <uses-permission android:name="android.permission.INTERNET"/>
+  <uses-permission android:name="android.permission.VIBRATE"/>
+  <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
+  <application android:label="Recharged Uji" android:debuggable="true" android:extractNativeLibs="true" android:requestLegacyExternalStorage="true" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+    <activity android:name=".LauncherActivity" android:exported="true">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+    </activity>
+    <activity android:name=".GameActivity" android:process=":game" android:screenOrientation="sensorLandscape"
+      android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density|navigation"
+      android:theme="@android:style/Theme.NoTitleBar.Fullscreen"/>
+  </application>
+</manifest>

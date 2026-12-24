@@ -1,0 +1,83 @@
+From: mscharged-port
+Subject: [PATCH] Preserve original 96-byte audio stream headers on native hosts
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+
+Keep the six Wii numeric words at32 bits, retaining original pool slot sizes,
+header/read strides and every voice/read state decision. Convert completed
+header scalar bytes at the original callback data boundary before its reads.
+Console declarations and the complete callback algorithm remain original.
+
+Refreshed for decomp 9046e67a: upstream moved AudioStreamHeader to
+Game/Audio/AudioStreamHeader.h; its native widths moved with it.
+
+diff --git a/include/Game/Audio/AudioStreamHeader.h b/include/Game/Audio/AudioStreamHeader.h
+index f3fad7b..b3cc7f5 100644
+--- a/include/Game/Audio/AudioStreamHeader.h
++++ b/include/Game/Audio/AudioStreamHeader.h
+@@ -1,16 +1,44 @@
+ #ifndef GAME_AUDIO_AUDIO_STREAM_HEADER_H
+ #define GAME_AUDIO_AUDIO_STREAM_HEADER_H
+ 
++#ifdef MSCHARGED_NATIVE
++#include "types.h"
++#endif
++
+ struct AudioStreamHeader
+ {
++#ifdef MSCHARGED_NATIVE
++    u32 num_samples;
++#else
+     unsigned long num_samples;
++#endif
++#ifdef MSCHARGED_NATIVE
++    u32 num_adpcm_nibbles;
++#else
+     unsigned long num_adpcm_nibbles;
++#endif
++#ifdef MSCHARGED_NATIVE
++    u32 sample_rate;
++#else
+     unsigned long sample_rate;
++#endif
+     unsigned short loop_flag;
+     unsigned short format;
++#ifdef MSCHARGED_NATIVE
++    u32 sa;
++#else
+     unsigned long sa;
++#endif
++#ifdef MSCHARGED_NATIVE
++    u32 ea;
++#else
+     unsigned long ea;
++#endif
++#ifdef MSCHARGED_NATIVE
++    u32 ca;
++#else
+     unsigned long ca;
++#endif
+     unsigned short coef[16];
+     unsigned short gain;
+     unsigned short ps;
+diff --git a/src/Game/Audio/AudioSource.cpp b/src/Game/Audio/AudioSource.cpp
+index a475a62..4796e5c 100644
+--- a/src/Game/Audio/AudioSource.cpp
++++ b/src/Game/Audio/AudioSource.cpp
+@@ -1,4 +1,7 @@
+ #if defined(MSCHARGED_NATIVE) && defined(MSCHARGED_GAME_MODULE)
++#include "platform/native_audio_stream.h"
++#endif
++#if defined(MSCHARGED_NATIVE) && defined(MSCHARGED_GAME_MODULE)
+ #include "platform/native_sp_table.h"
+ #endif
+ #include "revolution/types.h"
+@@ -508,6 +511,9 @@ void OnAudioStreamHeaderRead(nlFile*, void* buffer, unsigned int, unsigned long
+     else
+     {
+         AudioStreamHeader* header = (AudioStreamHeader*)buffer;
++#if defined(MSCHARGED_NATIVE) && defined(MSCHARGED_GAME_MODULE)
++        mscharged::platform::PrepareNativeAudioStreamHeader(header);
++#endif
+         entry->m_State->m_StreamDataSize = header->num_adpcm_nibbles / 2;
+         entry->m_State->m_SampleRateRatio = (float)header->sample_rate / 32000.0f;
+         entry->m_Channel->PrepareVoice(header);

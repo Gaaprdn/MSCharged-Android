@@ -1,0 +1,19 @@
+Subject: [PATCH] Declare native standard placement new before Replay templates
+
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+Scope: Native compiler declaration only; Replay pointer transport remains held.
+
+diff --git a/include/Game/Replay.h b/include/Game/Replay.h
+index 9fc1f93..4ecfd67 100644
+--- a/include/Game/Replay.h
++++ b/include/Game/Replay.h
+@@ -2,6 +2,9 @@
+ #define _REPLAY_H_
+ 
+ #include <string.h>
++#ifdef MSCHARGED_NATIVE
++#include <new>
++#endif
+ 
+ #include "types.h"
+ #include "NL/nlDebug.h"

@@ -1,0 +1,23 @@
+Subject: Include concrete pose nodes before replay template bodies
+
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+
+Replay template bodies construct and convert concrete pose nodes. Native
+compilers require their complete definitions here. No replay behavior changes.
+
+diff --git a/include/Game/Drawable/DrawableCharacter.h b/include/Game/Drawable/DrawableCharacter.h
+index fb6766a..2fb1e01 100644
+--- a/include/Game/Drawable/DrawableCharacter.h
++++ b/include/Game/Drawable/DrawableCharacter.h
+@@ -5,6 +5,11 @@
+ #include "Game/CharacterQueries.h"
+ #include "NL/nlDebug.h"
+ #include "NL/nlMath.h"
++#include "Game/Replay.h"
++#include "Game/SAnim/pnBlender.h"
++#include "Game/SAnim/pnFeather.h"
++#include "Game/SAnim/pnSingleAxisBlender.h"
++#include "Game/SAnim/pnScaleBlender.h"
+ 
+ struct glModel;
+ class cPoseNode;

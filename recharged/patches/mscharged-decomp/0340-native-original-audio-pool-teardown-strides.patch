@@ -1,0 +1,60 @@
+From: mscharged-port
+Subject: [PATCH] Preserve original audio pool native teardown strides
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+
+Use each actual native source type's physical slot size in the original pool
+free calls. Preserve original call order, logical capacities/growth, pool state,
+owner/free/stack decisions and exact console projection. No original manager,
+effect factory, Backend/AX readiness or lifetime cleanup is supplied.
+
+diff --git a/src/Game/Audio/AudioBundleManagerPlatform.cpp b/src/Game/Audio/AudioBundleManagerPlatform.cpp
+index 7d640f1..b723b9a 100644
+--- a/src/Game/Audio/AudioBundleManagerPlatform.cpp
++++ b/src/Game/Audio/AudioBundleManagerPlatform.cpp
+@@ -11,6 +11,9 @@
+ #include "NL/nlChunk.h"
+ #include "NL/nlSlotPool.h"
+ #include "Game/Audio/SoundInstancePool.h"
++#if defined(MSCHARGED_NATIVE)
++#include "Game/Audio/SoundInstance.h"
++#endif
+ 
+ bool AudioRpcBundleManager::Initialize()
+ {
+@@ -22,16 +25,36 @@ bool AudioRpcBundleManager::Initialize()
+ void AudioRpcBundleManager::Shutdown()
+ {
+     OnSlotPoolStateRelease(&sSoundCueHandlePool);
++#if defined(MSCHARGED_NATIVE)
++    SlotPoolBase::BaseFreeBlocks(&sSoundCueHandlePool, sizeof(XSoundCueHandle));
++#else
+     SlotPoolBase::BaseFreeBlocks(&sSoundCueHandlePool, 0x40);
++#endif
+     OnSlotPoolStateRelease(&sSoundInstancePool);
++#if defined(MSCHARGED_NATIVE)
++    SlotPoolBase::BaseFreeBlocks(&sSoundInstancePool, sizeof(SoundInstance));
++#else
+     SlotPoolBase::BaseFreeBlocks(&sSoundInstancePool, 0x7C);
++#endif
+     sAudioSequenceInstancePool.FreeBlocks();
+     OnSlotPoolStateRelease(&sSoundPlaybackEventPool);
++#if defined(MSCHARGED_NATIVE)
++    SlotPoolBase::BaseFreeBlocks(&sSoundPlaybackEventPool, sizeof(SoundPlaybackEvent));
++#else
+     SlotPoolBase::BaseFreeBlocks(&sSoundPlaybackEventPool, 0x34);
++#endif
+     OnSlotPoolStateRelease(&sHitMarkerEventPool);
++#if defined(MSCHARGED_NATIVE)
++    SlotPoolBase::BaseFreeBlocks(&sHitMarkerEventPool, sizeof(HitMarkerEvent));
++#else
+     SlotPoolBase::BaseFreeBlocks(&sHitMarkerEventPool, 0x18);
++#endif
+     OnSlotPoolStateRelease(&sParameterChangeEventPool);
++#if defined(MSCHARGED_NATIVE)
++    SlotPoolBase::BaseFreeBlocks(&sParameterChangeEventPool, sizeof(ParameterChangeEvent));
++#else
+     SlotPoolBase::BaseFreeBlocks(&sParameterChangeEventPool, 0x18);
++#endif
+     OnSlotPoolStateRelease(&sAudioRpcListEntryPool);
+     SlotPoolBase::BaseFreeBlocks(
+         &sAudioRpcListEntryPool, sizeof(AudioRpcListEntry));

@@ -1,0 +1,137 @@
+From: mscharged-port
+Subject: Admit the original in-game frame updates under the match-loading diagnostic
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+
+E13 admission of original BeginFrameTask::Run blocks that the frontend task
+diagnostic omits, under the explicit MSCHARGED_DIAGNOSTIC_FRONTEND_MATCH_LOADING
+profile only: hiding the two shadow-volume layer views, the game Presentation
+and NisPlayer update in states 0x2001B, the per-character frame update, the
+depth-of-field turn-off outside states 0x18, and the co-planar reference /
+particle in-front / safe-frame / grid block. Without the Presentation update
+the original "GameBegin" presentation never completes, so
+FixedUpdateTask::mSimulationStarted stays false and the match never kicks off.
+The bodies are unchanged original source; the HOME-button render and the debug
+screenshot request remain omitted (HOME is internally owned). Matching
+depthoffield.cpp declares PSMTXIdentity itself, outside the SDK header, so its
+native build applies the same PSMTXIdentity -> C_MTXIdentity alias as
+revolution/mtx/mtx.h.
+
+FrontEndTask's DrawFrontEndElements also admits its original FrontEnd::Update
+call (states 0x1b, not during HOME). It owns the in-game frontend state: the
+OverlayManager countdown that slides the HUD in after each presentation, the
+pause menu on Plus, controller loss and the end-of-game transition. Without it
+the HUD stayed on its "out" slide for the whole match.
+
+Refreshed for decomp 9046e67a: upstream replaced depthoffield.cpp's local
+declarations with revolution/mtx_fwd.h and gx/GXTransform_fwd.h. Both new
+headers get native branches (PSMTXIdentity as C_MTXIdentity, Aurora's transform
+declarations).
+
+diff --git a/libs/RVL_SDK/include/revolution/gx/GXTransform_fwd.h b/libs/RVL_SDK/include/revolution/gx/GXTransform_fwd.h
+index 6d943f7..7979e35 100644
+--- a/libs/RVL_SDK/include/revolution/gx/GXTransform_fwd.h
++++ b/libs/RVL_SDK/include/revolution/gx/GXTransform_fwd.h
+@@ -1,6 +1,12 @@
+ #ifndef RVL_SDK_GX_TRANSFORM_FWD_H
+ #define RVL_SDK_GX_TRANSFORM_FWD_H
+ 
++#if defined(MSCHARGED_NATIVE)
++// Aurora owns the canonical native GX transform and query declarations.
++#include <dolphin/gx/GXGet.h>
++#include <dolphin/gx/GXTransform.h>
++#else
++
+ #include <revolution/gx/GXProjectionTypes.h>
+ 
+ #ifdef __cplusplus
+@@ -19,4 +25,6 @@ void GXProject(float x, float y, float z, const float matrix[3][4],
+ }
+ #endif
+ 
++#endif // MSCHARGED_NATIVE
++
+ #endif // RVL_SDK_GX_TRANSFORM_FWD_H
+diff --git a/libs/RVL_SDK/include/revolution/mtx_fwd.h b/libs/RVL_SDK/include/revolution/mtx_fwd.h
+index 1c51ec9..ee8c4ca 100644
+--- a/libs/RVL_SDK/include/revolution/mtx_fwd.h
++++ b/libs/RVL_SDK/include/revolution/mtx_fwd.h
+@@ -5,7 +5,16 @@
+ extern "C" {
+ #endif
+ 
++#if defined(MSCHARGED_NATIVE)
++// As in revolution/mtx/mtx.h, the native SDK supplies the C matrix routine
++// behind the paired-single name.
++void C_MTXIdentity(float matrix[3][4]);
++#ifndef PSMTXIdentity
++#define PSMTXIdentity C_MTXIdentity
++#endif
++#else
+ void PSMTXIdentity(float matrix[3][4]);
++#endif
+ void C_MTXPerspective(float matrix[4][4], float fovY, float aspect, float near, float far);
+ void C_MTXOrtho(float matrix[4][4], float top, float bottom, float left, float right, float near, float far);
+ 
+diff --git a/src/Game/Task/BeginFrameTask.cpp b/src/Game/Task/BeginFrameTask.cpp
+index 4e034c1..1754240 100644
+--- a/src/Game/Task/BeginFrameTask.cpp
++++ b/src/Game/Task/BeginFrameTask.cpp
+@@ -442,7 +442,7 @@ void BeginFrameTask::Run(float dt)
+     }
+ 
+ #endif // uninitialized HBM/warble/screenshot endpoints omitted
+-#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_TASK_CADENCE)
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_TASK_CADENCE) || (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_MATCH_LOADING))
+     HideLayerView(eCLV_ShadowVolume);
+     HideLayerView(eCLV_ShadowVolumeBlend);
+ #endif // both3D shadow views are omitted by existing Anark-only setup
+@@ -466,7 +466,7 @@ void BeginFrameTask::Run(float dt)
+         g_FrameCounter.DisplayFrameTicker();
+     }
+ 
+-#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_TASK_CADENCE)
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_TASK_CADENCE) || (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_MATCH_LOADING))
+     if (nlTaskManager::m_pInstance->mCurrentState & 0x2001B)
+     {
+         GetPresentation()->Update(dt);
+@@ -476,7 +476,7 @@ void BeginFrameTask::Run(float dt)
+ #endif // normal Presentation/NIS startup omitted
+     glBeginFrame();
+ 
+-#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_TASK_CADENCE)
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_TASK_CADENCE) || (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_MATCH_LOADING))
+     for (int i = 0; i < 10; i++)
+     {
+         if (g_pCharacters[i] != NULL)
+@@ -489,7 +489,7 @@ void BeginFrameTask::Run(float dt)
+ #if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_TASK_CADENCE) || defined(MSCHARGED_DIAGNOSTIC_FRONTEND_CAMERAS)
+     cCameraManager::Update(dt);
+ #endif
+-#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_TASK_CADENCE)
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_TASK_CADENCE) || (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_MATCH_LOADING))
+     if (!(nlTaskManager::m_pInstance->mCurrentState & 0x18))
+     {
+         DepthOfFieldManager::instance.TurnOff();
+@@ -505,7 +505,7 @@ void BeginFrameTask::Run(float dt)
+ #endif // full original primary and secondary setup, with the genuine NIS owner
+     SetupRenderInfo();
+ 
+-#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_TASK_CADENCE)
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_TASK_CADENCE) || (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_MATCH_LOADING))
+     if (!g_bProjectedShadows)
+     {
+         DrawCoPlanarReference();
+diff --git a/src/Game/Task/FrontEndTask.cpp b/src/Game/Task/FrontEndTask.cpp
+index e1ef7bc..f4c78ec 100644
+--- a/src/Game/Task/FrontEndTask.cpp
++++ b/src/Game/Task/FrontEndTask.cpp
+@@ -56,7 +56,8 @@ static void DrawFrontEndElements(float fDeltaT)
+     UpdateGameObjectLighting();
+ #endif // source lighting initialization remains unqualified
+ 
+-#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_TASK_CADENCE)
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_TASK_CADENCE) \
++    || (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_MATCH_LOADING))
+     if ((nlTaskManager::m_pInstance->mCurrentState & 0x1b)
+         && !IsHBMActive())
+     {

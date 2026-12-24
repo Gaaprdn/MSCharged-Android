@@ -1,0 +1,166 @@
+Subject: Restore original Audio and Visual Options with native scalar and Wii16 ABI
+
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+
+Restore the full Matching TU instead of historical0112/0114/0116/0118 game
+method extractions. Native scalar contexts preserve authored numeric indexes.
+A compile-time Wii16 literal check requires only this TU to use short wchar.
+All original labels/format calls/settings/input/save/audio/visual requests remain.
+
+Refreshed for decomp 9046e67a: feOptionsSubMenus.cpp is upstream's text plus
+the native pointer-width item contexts and the Wii16 literal check; the pin-era
+text this patch restored is gone.
+
+diff --git a/src/Game/FE/feOptionsSubMenus.cpp b/src/Game/FE/feOptionsSubMenus.cpp
+index 79db2fc..43d2852 100644
+--- a/src/Game/FE/feOptionsSubMenus.cpp
++++ b/src/Game/FE/feOptionsSubMenus.cpp
+@@ -1,3 +1,7 @@
++#if defined(MSCHARGED_NATIVE)
++#include <cstdint>
++static_assert(sizeof(wchar_t) == sizeof(unsigned short), "Original Options requires Wii16 wide literals");
++#endif
+ #include "Game/SH/SHNavigation.h"
+ #include "Game/FE/feOptionsSubMenus.h"
+ #include "Game/FE/FEAudio.h"
+@@ -44,7 +48,11 @@ OptionsAudioMenuV2::OptionsAudioMenuV2(int mode)
+ {
+     for (int i = 0; i < 6; ++i)
+     {
++#if defined(MSCHARGED_NATIVE)
++        mButtonComponents[i].mContext = reinterpret_cast<void*>(static_cast<std::intptr_t>(i));
++#else
+         mButtonComponents[i].mContext = (void*)i;
++#endif
+         mButtonComponents[i].mSpeakerEnabled = false;
+     }
+ 
+@@ -307,7 +315,11 @@ void OptionsAudioMenuV2::UpdateVolumeBars(int setting)
+ 
+ void OptionsAudioMenuV2::OnVolumeButtonPointerEnter(int index, void* context)
+ {
++#if defined(MSCHARGED_NATIVE)
++    unsigned int item = static_cast<unsigned int>(reinterpret_cast<std::uintptr_t>(context));
++#else
+     unsigned int item = (unsigned int)context;
++#endif
+     if (mButtonComponents[item].HasOtherPointerState(POINTER_BUTTON_SELECTED, -1)
+         || !IsVolumeButtonEnabled(item))
+     {
+@@ -325,7 +337,11 @@ void OptionsAudioMenuV2::OnVolumeButtonPointerEnter(int index, void* context)
+ 
+ void OptionsAudioMenuV2::OnVolumeButtonPointerLeave(int index, void* context)
+ {
++#if defined(MSCHARGED_NATIVE)
++    unsigned int item = static_cast<unsigned int>(reinterpret_cast<std::uintptr_t>(context));
++#else
+     unsigned int item = (unsigned int)context;
++#endif
+     if (mButtonComponents[item].HasOtherPointerState(POINTER_BUTTON_SELECTED, -1)
+         || !IsVolumeButtonEnabled(item))
+     {
+@@ -341,7 +357,11 @@ void OptionsAudioMenuV2::OnVolumeButtonPointerLeave(int index, void* context)
+ 
+ void OptionsAudioMenuV2::OnVolumeButtonPointerPress(int index, void* context)
+ {
++#if defined(MSCHARGED_NATIVE)
++    unsigned int item = static_cast<unsigned int>(reinterpret_cast<std::uintptr_t>(context));
++#else
+     unsigned int item = (unsigned int)context;
++#endif
+     if (mButtonComponents[item].HasOtherPointerState(POINTER_BUTTON_SELECTED, -1)
+         || !IsVolumeButtonEnabled(item))
+         return;
+@@ -498,12 +518,20 @@ OptionsVisualMenuV2::OptionsVisualMenuV2(int mode)
+ {
+     for (int i = 0; i < 5; ++i)
+     {
++#if defined(MSCHARGED_NATIVE)
++        mButtonComponents[i].mContext = reinterpret_cast<void*>(static_cast<std::intptr_t>(i));
++#else
+         mButtonComponents[i].mContext = (void*)i;
++#endif
+         mButtonComponents[i].mSpeakerEnabled = false;
+     }
+     for (int i = 0; i < 2; ++i)
+     {
++#if defined(MSCHARGED_NATIVE)
++        mZoomButtonComponents[i].mContext = reinterpret_cast<void*>(static_cast<std::intptr_t>(i));
++#else
+         mZoomButtonComponents[i].mContext = (void*)i;
++#endif
+         mZoomButtonComponents[i].mSpeakerEnabled = false;
+     }
+ 
+@@ -726,7 +754,11 @@ void OptionsVisualMenuV2::InitializePointerButtons()
+ 
+ void OptionsVisualMenuV2::OnZoomLevelPointerEnter(int index, void* context)
+ {
++#if defined(MSCHARGED_NATIVE)
++    unsigned int item = static_cast<unsigned int>(reinterpret_cast<std::uintptr_t>(context));
++#else
+     unsigned int item = (unsigned int)context;
++#endif
+     if (!mButtonComponents[item].HasOtherPointerState(POINTER_BUTTON_SELECTED, -1))
+     {
+         mButtonComponents[item].PlayHoverFeedback(index);
+@@ -741,7 +773,11 @@ void OptionsVisualMenuV2::OnZoomLevelPointerEnter(int index, void* context)
+ 
+ void OptionsVisualMenuV2::OnZoomLevelPointerLeave(int index, void* context)
+ {
++#if defined(MSCHARGED_NATIVE)
++    unsigned int item = static_cast<unsigned int>(reinterpret_cast<std::uintptr_t>(context));
++#else
+     unsigned int item = (unsigned int)context;
++#endif
+     if (!mButtonComponents[item].HasOtherPointerState(POINTER_BUTTON_SELECTED, -1))
+     {
+         if (!mButtonComponents[item].HasOtherPointerState(POINTER_BUTTON_HOVER, index))
+@@ -754,7 +790,11 @@ void OptionsVisualMenuV2::OnZoomLevelPointerLeave(int index, void* context)
+ 
+ void OptionsVisualMenuV2::OnZoomLevelPointerPress(int index, void* context)
+ {
++#if defined(MSCHARGED_NATIVE)
++    int item = static_cast<int>(reinterpret_cast<std::intptr_t>(context));
++#else
+     int item = (int)context;
++#endif
+     if (mButtonComponents[item].HasOtherPointerState(POINTER_BUTTON_SELECTED, -1))
+         return;
+ 
+@@ -776,7 +816,11 @@ void OptionsVisualMenuV2::OnZoomLevelPointerPress(int index, void* context)
+ 
+ void OptionsVisualMenuV2::OnZoomModePointerEnter(int index, void* context)
+ {
++#if defined(MSCHARGED_NATIVE)
++    unsigned int item = static_cast<unsigned int>(reinterpret_cast<std::uintptr_t>(context));
++#else
+     unsigned int item = (unsigned int)context;
++#endif
+     if ((unsigned int)mSettings[0] == item
+         || mZoomButtonComponents[item].HasOtherPointerState(POINTER_BUTTON_SELECTED, -1))
+     {
+@@ -794,7 +838,11 @@ void OptionsVisualMenuV2::OnZoomModePointerEnter(int index, void* context)
+ 
+ void OptionsVisualMenuV2::OnZoomModePointerLeave(int index, void* context)
+ {
++#if defined(MSCHARGED_NATIVE)
++    unsigned int item = static_cast<unsigned int>(reinterpret_cast<std::uintptr_t>(context));
++#else
+     unsigned int item = (unsigned int)context;
++#endif
+     if ((unsigned int)mSettings[0] == item
+         || mZoomButtonComponents[item].HasOtherPointerState(POINTER_BUTTON_SELECTED, -1))
+     {
+@@ -809,7 +857,11 @@ void OptionsVisualMenuV2::OnZoomModePointerLeave(int index, void* context)
+ 
+ void OptionsVisualMenuV2::OnZoomModePointerPress(int index, void* context)
+ {
++#if defined(MSCHARGED_NATIVE)
++    unsigned int item = static_cast<unsigned int>(reinterpret_cast<std::uintptr_t>(context));
++#else
+     unsigned int item = (unsigned int)context;
++#endif
+     if ((unsigned int)mSettings[0] == item
+         || mZoomButtonComponents[item].HasOtherPointerState(POINTER_BUTTON_SELECTED, -1))
+         return;

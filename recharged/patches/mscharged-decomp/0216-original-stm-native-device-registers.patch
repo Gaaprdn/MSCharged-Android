@@ -1,0 +1,74 @@
+Subject: [PATCH] transport original STM hardware register requests
+
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+
+Retain whole original Wii STM registration/callback/reset-pulse logic. Replace
+only MMIO reset input and VI output-disable requests at native hardware seams.
+Native IOS device services provide actual owner-delivered platform events.
+
+diff --git a/libs/RVL_SDK/include/revolution/ipc.h b/libs/RVL_SDK/include/revolution/ipc.h
+index 1b20619..b1090c9 100644
+--- a/libs/RVL_SDK/include/revolution/ipc.h
++++ b/libs/RVL_SDK/include/revolution/ipc.h
+@@ -1,7 +1,11 @@
+ #ifndef REVOLUTION_IPC_H
+ #define REVOLUTION_IPC_H
+ 
++#ifdef MSCHARGED_NATIVE
++#include <dolphin/os/OSThread.h>
++#else
+ #include <revolution/os/OSThread.h>
++#endif
+ #include <revolution/types.h>
+ 
+ #ifdef __cplusplus
+diff --git a/src/RVL_SDK/os/OSStateTM.c b/src/RVL_SDK/os/OSStateTM.c
+index a47d6f4..b80c653 100644
+--- a/src/RVL_SDK/os/OSStateTM.c
++++ b/src/RVL_SDK/os/OSStateTM.c
+@@ -1,6 +1,9 @@
+ #include <revolution/ipc.h>
+ #include <revolution/os.h>
+ #include <revolution/vi.h>
++#ifdef MSCHARGED_NATIVE
++#include "platform/stm_hardware_abi.h"
++#endif
+ 
+ typedef enum OSStateTMIoctl
+ {
+@@ -171,7 +174,11 @@ void __OSShutdownToSBY(void)
+ {
+ #define in_args ((u32*)StmImInBuf)
+ 
++#ifdef MSCHARGED_NATIVE
++    mscharged_stm_disable_video_output();
++#else
+     VI_HW_REGS[VI_DCR] = 0;
++#endif
+ 
+ #if defined(VERSION_R4QK01)
+     OSAssert("OSStateTM.c", 348, StmReady, "Error: The firmware doesn't support shutdown feature.\n");
+@@ -188,7 +195,11 @@ void __OSShutdownToSBY(void)
+ 
+ void __OSHotReset(void)
+ {
++#ifdef MSCHARGED_NATIVE
++    mscharged_stm_disable_video_output();
++#else
+     VI_HW_REGS[VI_DCR] = 0;
++#endif
+ 
+ #if defined(VERSION_R4QK01)
+     OSAssert("OSStateTM.c", 412, StmReady, "Error: The firmware doesn't support reboot feature.\n");
+@@ -202,7 +213,11 @@ void __OSHotReset(void)
+ 
+ static inline bool __OSGetResetButtonStateRaw(void)
+ {
++#ifdef MSCHARGED_NATIVE
++    return mscharged_stm_reset_button_pressed();
++#else
+     return (!(PI_HW_REGS[PI_INTSR] & PI_INTSR_RSWST)) ? true : false;
++#endif
+ }
+ 
+ s32 __OSSetVIForceDimming(u32 enabled, u32 yShift, u32 xShift)

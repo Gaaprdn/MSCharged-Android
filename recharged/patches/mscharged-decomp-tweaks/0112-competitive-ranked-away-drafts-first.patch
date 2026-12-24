@@ -1,0 +1,81 @@
+From: mscharged-port
+Subject: Competitive play: in RANKED the higher ELO drafts first and plays away
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+
+A RANKED match outside a set sorts its draft by the players' ELO (0105):
+the lower ELO drafts first and, as StartNetworkedGame puts the draft's
+first team at home, plays at home too. The home side also wins the ball
+contests settled after the physics step (0023), so a set's game gives the
+first pick to the player away (0084). RANKED now splits the two as well: the
+higher ELO drafts first and the game start swaps the sides as 0079 does, so
+the higher ELO plays away and the lower ELO at home.
+
+Outside a set's game each machine orders the draft and decides the swap
+itself, not by the draft host's game start message (mSwapSides): no machine
+can give itself the other side. A machine that decides otherwise goes out of
+sync. The game's online tournament keeps its own order; a set's game still
+swaps by the draft host's message.
+
+diff --git a/include/mscharged_competitive.h b/include/mscharged_competitive.h
+index 1193186..cee003c 100644
+--- a/include/mscharged_competitive.h
++++ b/include/mscharged_competitive.h
+@@ -170,6 +170,15 @@ int mscharged_competitive_draft_score(void);
+ int mscharged_competitive_ranked_search(void);
+ #endif
+ 
++#if defined(MSCHARGED_TWEAKS)
++// A RANKED match: the home side wins ball contests, so the higher ELO drafts
++// first and plays away, as the player with a set's first pick does, and the
++// lower ELO plays at home. Each machine orders the draft and swaps the sides
++// by it, not by the draft host's messages, outside a set's game, which has
++// its own order (tweak patch 0112).
++bool mscharged_competitive_ranked_away_first(void);
++#endif
++
+ #ifdef __cplusplus
+ }
+ #endif
+diff --git a/src/Game/NetworkDraft.cpp b/src/Game/NetworkDraft.cpp
+index 6f1689b..28e74ac 100644
+--- a/src/Game/NetworkDraft.cpp
++++ b/src/Game/NetworkDraft.cpp
+@@ -109,6 +109,17 @@ void NetworkDraft::BeginSortedDraft(NetMessageDraft* message)
+ #else
+     qsort(mTeams, mTeamCount, sizeof(NetworkDraftTeam), CompareDraftTeams);
+ #endif
++#if defined(MSCHARGED_TWEAKS)
++    // Tweak patch 0112: RANKED drafts the higher ELO first (the game start
++    // then puts that team away); the same ELOs keep the sorted order.
++    if (mTeamCount == 2 && mscharged_competitive_ranked_away_first()
++        && mTeams[0].mPlayers[0].mStats.mScore < mTeams[1].mPlayers[0].mStats.mScore)
++    {
++        NetworkDraftTeam first = mTeams[1];
++        mTeams[1] = mTeams[0];
++        mTeams[0] = first;
++    }
++#endif
+ #if defined(MSCHARGED_TWEAKS)
+     // Tweak patch 0081: a set's game drafts first the team of the machine
+     // its host named (the player at home in it), on every machine.
+diff --git a/src/Game/NetworkSession.cpp b/src/Game/NetworkSession.cpp
+index 0b018b9..30feb06 100644
+--- a/src/Game/NetworkSession.cpp
++++ b/src/Game/NetworkSession.cpp
+@@ -2292,7 +2292,15 @@ void NetworkSession::StartNetworkedGame(NetMessageGameStart* message)
+     // Tweak patch 0079: the draft host swapped the sides for a set's turn:
+     // the draft's two teams and the lineups in this message trade places
+     // on every machine, before anything reads them.
+-    if (message->mSwapSides != 0 && IsOnlineRankedMatch() && message->mTournamentGame == 0 && mMachineCount == 2
++    bool swapSides = message->mSwapSides != 0;
++    // Tweak patch 0112: outside a set's game each machine decides the swap
++    // itself, whatever the draft host says: RANKED swaps, as a set's game
++    // does (0084), because the home side wins ball contests, so the draft's
++    // first team, the higher ELO's, plays away and the lower ELO at home. A
++    // machine that decides otherwise goes out of sync.
++    if (mscharged_competitive_set_side() < 0)
++        swapSides = mscharged_competitive_ranked_away_first();
++    if (swapSides && IsOnlineRankedMatch() && message->mTournamentGame == 0 && mMachineCount == 2
+         && NetworkDraft::Instance()->mTeamCount == 2)
+     {
+         NetworkDraftTeam* teams = NetworkDraft::Instance()->mTeams;

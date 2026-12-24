@@ -1,0 +1,22 @@
+From: mscharged-port native integration
+Subject: [PATCH] Retain the WorldEffect byte-size assertion only for the Wii ABI
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+
+Compiler compatibility only. Native declaration layout is measured
+separately; no fields, algorithms, serialized stream strides, placement
+storage or world readiness are changed. The console assertion remains.
+
+diff --git a/include/Game/World/WorldEffect.h b/include/Game/World/WorldEffect.h
+index 2fa4bd9..a5a2c11 100644
+--- a/include/Game/World/WorldEffect.h
++++ b/include/Game/World/WorldEffect.h
+@@ -43,7 +43,9 @@ public:
+     /* 0x9C */ bool m_bAlwaysVisible;
+ };
+ 
++#if !defined(MSCHARGED_NATIVE)
+ typedef char WorldEffect_size_check[sizeof(WorldEffect) == 0xA0 ? 1 : -1];
++#endif
+ 
+ void UpdateAnimatedWorldEffectController(EmissionController& controller);
+ void UpdateWorldEffectControllerVisibility(EmissionController& controller);

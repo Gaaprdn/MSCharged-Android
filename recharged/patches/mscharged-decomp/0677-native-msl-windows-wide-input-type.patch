@@ -1,0 +1,17 @@
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+
+diff --git a/libs/MSL_C/include/wchar_t.h b/libs/MSL_C/include/wchar_t.h
+index 5b1435b..5864f04 100644
+--- a/libs/MSL_C/include/wchar_t.h
++++ b/libs/MSL_C/include/wchar_t.h
+@@ -5,6 +5,10 @@
+ typedef unsigned short wchar_t;
+ #endif
+ 
++#if defined(MSCHARGED_NATIVE) && defined(_WIN32)
++typedef __WINT_TYPE__ wint_t;
++#else
+ typedef wchar_t wint_t;
++#endif
+ 
+ #endif // WCHAR_T_H

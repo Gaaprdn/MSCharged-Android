@@ -1,0 +1,37 @@
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+Purpose: Only original RFL InitRFLTexture BE16 dimensions/signedbias and rawimage offset; no choices/requests/pixels/budgets changed.
+
+diff --git a/src/RVL_SDK/rfl/RFL_MakeTex.c b/src/RVL_SDK/rfl/RFL_MakeTex.c
+index 07a3426..790b477 100644
+--- a/src/RVL_SDK/rfl/RFL_MakeTex.c
++++ b/src/RVL_SDK/rfl/RFL_MakeTex.c
+@@ -1,5 +1,16 @@
+ #include <RVLFaceLib/RVLFaceLibInternal.h>
+ 
++#if defined(MSCHARGED_NATIVE)
++#include "platform/rfl_texture_transport.h"
++#define RFL_FACE_TEXTURE_HALF(texture, field) ChargedReadRFLTextureHalf(&(texture)->field)
++#define RFL_FACE_TEXTURE_SIGNED_HALF(texture, field) ChargedReadRFLTextureSignedHalf(&(texture)->field)
++#define RFL_FACE_TEXTURE_IMAGE(texture) ChargedBorrowRFLTextureImage(texture)
++#else
++#define RFL_FACE_TEXTURE_HALF(texture, field) texture->field
++#define RFL_FACE_TEXTURE_SIGNED_HALF(texture, field) texture->field
++#define RFL_FACE_TEXTURE_IMAGE(texture) RFLiGetTexImage(texture)
++#endif
++
+ #include <math.h>
+ #if defined(MSCHARGED_NATIVE)
+ /* Preserve the original MSL math.h constant and its float expression type. */
+@@ -495,10 +506,10 @@ void RFLiMakeTexture(const RFLiCharInfo* info, u8** buffers,
+ void RFLiInitRFLTexture(RFLiTexObj* tobj) {
+     RFLiTexture* tex = tobj->texture;
+ 
+-    GXInitTexObj(&tobj->tobj, RFLiGetTexImage(tex), tex->width, tex->height,
++    GXInitTexObj(&tobj->tobj, RFL_FACE_TEXTURE_IMAGE(tex), RFL_FACE_TEXTURE_HALF(tex, width), RFL_FACE_TEXTURE_HALF(tex, height),
+                  tex->format, GX_CLAMP, GX_CLAMP, FALSE);
+     GXInitTexObjLOD(&tobj->tobj, tex->minFilt, tex->magFilt, tex->minLOD,
+-                    tex->maxLOD, tex->lodBias, tex->enableBiasClamp,
++                    tex->maxLOD, RFL_FACE_TEXTURE_SIGNED_HALF(tex, lodBias), tex->enableBiasClamp,
+                     tex->enableEdgeLOD, tex->enableMaxAniso);
+ }
+ 

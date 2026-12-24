@@ -1,0 +1,58 @@
+Subject: Preserve original AI clients with canonical native DMA addresses
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+
+Keep whole original THPSimple initialization, callbacks, mixing, requests and
+state unchanged. Native RVL AI declarations forward to the canonical SDK
+interface, whose DMA source carries the complete host pointer. Replace only
+the two PPC physical-to-cached expressions below original callback chaining.
+Native AI/DMA/device and shared critical-section providers live beneath these
+interfaces. MovieInit(1) still requires its genuine original AX predecessor;
+no initialized-state, previous-callback or hardware readiness substitute.
+
+diff --git a/libs/RVL_SDK/include/revolution/ai.h b/libs/RVL_SDK/include/revolution/ai.h
+index 3dfbeb7..7e5d675 100644
+--- a/libs/RVL_SDK/include/revolution/ai.h
++++ b/libs/RVL_SDK/include/revolution/ai.h
+@@ -1,6 +1,10 @@
+ #ifndef REVOLUTION_AI_H
+ #define REVOLUTION_AI_H
+ 
++#ifdef MSCHARGED_NATIVE
++#include "platform/ai_compat.h"
++#else
++
+ #include <revolution/types.h>
+ #include <revolution/os/OSContext_fwd.h>
+ 
+@@ -50,4 +54,6 @@ void __AIDHandler(s16 intr, OSContext* ctx);
+ }
+ #endif
+ 
++#endif // MSCHARGED_NATIVE
++
+ #endif  // REVOLUTION_AI_H
+diff --git a/src/RVL_SDK/thp/THPSimple.cpp b/src/RVL_SDK/thp/THPSimple.cpp
+index 223ad94..72106d9 100644
+--- a/src/RVL_SDK/thp/THPSimple.cpp
++++ b/src/RVL_SDK/thp/THPSimple.cpp
+@@ -938,12 +938,20 @@ static void THPAudioMixCallback()
+             if (LastAudioBuffer != NULL)
+                 CurAudioBuffer = LastAudioBuffer;
+             OldAIDCallback();
++#ifdef MSCHARGED_NATIVE
++            LastAudioBuffer = (s16*)AIGetDMAStartAddr();
++#else
+             LastAudioBuffer = (s16*)(AIGetDMAStartAddr() + 0x80000000);
++#endif
+         }
+         else
+         {
+             OldAIDCallback();
++#ifdef MSCHARGED_NATIVE
++            CurAudioBuffer = (s16*)AIGetDMAStartAddr();
++#else
+             CurAudioBuffer = (s16*)(AIGetDMAStartAddr() + 0x80000000);
++#endif
+         }
+ 
+         SoundBufferIndex ^= 1;

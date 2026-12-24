@@ -1,0 +1,52 @@
+From: original source diagnostic integration
+Subject: [PATCH] Preserve original movie world visibility in the primary world diagnostic
+
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+
+Temporary WORLD_DRAW admission restores three literal original IntroMovieScene
+world hide/show writes under their existing source positions. Default console,
+original game and selected diagnostic-OFF projections remain unchanged. No null
+fallback, visibility decision, scene transition or source readiness is added.
+
+diff --git a/src/Game/SH/SHMoviePlayer.cpp b/src/Game/SH/SHMoviePlayer.cpp
+index 2718acf..d7bfd3d 100644
+--- a/src/Game/SH/SHMoviePlayer.cpp
++++ b/src/Game/SH/SHMoviePlayer.cpp
+@@ -258,10 +258,10 @@ void IntroMovieScene::ResetMoviePlayer()
+         MovieStop();
+         mMovieStarted = false;
+     }
+-#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE) || defined(MSCHARGED_DIAGNOSTIC_FRONTEND_WORLD_DRAW)
+     BasicStadium* pStadium = BasicStadium::GetCurrentStadium();
+     pStadium->m_bRenderingEnabled = false;
+-#endif // the diagnostic has no stadium object to change
++#endif // literal world visibility write admitted with the real world draw owner
+     m_padB4 = 0.0f;
+     mMovieFinished = false;
+     mTransitionPending = false;
+@@ -270,10 +270,10 @@ void IntroMovieScene::ResetMoviePlayer()
+ void IntroMovieScene::OnMoviePlaybackEnded()
+ {
+     GameSceneManager::s_pInstance->Push(mNextScene, SCREEN_NOTHING, true);
+-#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE) || defined(MSCHARGED_DIAGNOSTIC_FRONTEND_WORLD_DRAW)
+     BasicStadium* pStadium = BasicStadium::GetCurrentStadium();
+     pStadium->m_bRenderingEnabled = true;
+-#endif // the diagnostic has no stadium object to change
++#endif // literal world visibility write admitted with the real world draw owner
+     SetSyncedDecode(false);
+ }
+ 
+@@ -298,9 +298,9 @@ void IntroMovieScene::Update(float fDeltaT)
+                 mMovieFinished = true;
+                 FrontEndPresentation::GetInstance()->Call("TransitionFromMovieToTitleScreen");
+                 mTransitionPending = true;
+-#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE) || defined(MSCHARGED_DIAGNOSTIC_FRONTEND_WORLD_DRAW)
+                 BasicStadium::GetCurrentStadium()->m_bRenderingEnabled = true;
+-#endif // the diagnostic has no stadium object to change
++#endif // literal world visibility write admitted with the real world draw owner
+                 SetSyncedDecode(false);
+             }
+         }

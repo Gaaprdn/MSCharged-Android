@@ -1,0 +1,27 @@
+Subject: Restore original frontend pointer/back buttons and native event-owner width
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+Classification: original whole-source restoration; native event owner pointer ABI only.
+
+Refreshed for decomp 9046e67a: feBackButton.cpp and fePointerButton.cpp keep
+their upstream text (the series' later restore patches made these edits net
+zero).
+
+diff --git a/src/Game/SH/SHStadiumSelect.cpp b/src/Game/SH/SHStadiumSelect.cpp
+index 8c08de0..e40c75a 100644
+--- a/src/Game/SH/SHStadiumSelect.cpp
++++ b/src/Game/SH/SHStadiumSelect.cpp
+@@ -81,7 +81,13 @@ StadiumSelectScene::StadiumSelectScene()
+         mBackButton.SetBackScene(4);
+     }
+     SortStadiums();
+-    FindEvent<NoEventData>("HBMHide", -1)->Add(Function<FnVoidVoid>(BindMember(this, &StadiumSelectScene::OnHBMHide)), (unsigned int)&mHBMHideConnection, -1);
++    FindEvent<NoEventData>("HBMHide", -1)->Add(Function<FnVoidVoid>(BindMember(this, &StadiumSelectScene::OnHBMHide)),
++#if defined(MSCHARGED_NATIVE)
++        (EventOwnerHandle)&mHBMHideConnection
++#else
++        (unsigned int)&mHBMHideConnection
++#endif
++        , -1);
+ }
+ 
+ StadiumSelectScene::~StadiumSelectScene()

@@ -1,0 +1,216 @@
+From: mscharged-port
+Subject: Decode original RFL cached resource cells and preserve native MEM prerequisites
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+
+diff --git a/libs/RVL_SDK/include/revolution/mem/list.h b/libs/RVL_SDK/include/revolution/mem/list.h
+index c76256a..df88bef 100644
+--- a/libs/RVL_SDK/include/revolution/mem/list.h
++++ b/libs/RVL_SDK/include/revolution/mem/list.h
+@@ -24,8 +24,14 @@ void MEMAppendListObject(MEMList* list, void* object);
+ void MEMRemoveListObject(MEMList* list, void* object);
+ void* MEMGetNextListObject(MEMList* list, void* object);
+ 
++#if defined(MSCHARGED_NATIVE)
++#include <stddef.h>
++#define MEM_INIT_LIST(list, structName, linkName) \
++    MEMInitList((list), (u16)offsetof(structName, linkName))
++#else
+ #define MEM_INIT_LIST(list, structName, linkName) \
+     MEMInitList((list), (u16)(u32) & (((structName*)0)->linkName))
++#endif
+ 
+ #ifdef __cplusplus
+ }
+diff --git a/src/RVL_SDK/mem/mem_expHeap.c b/src/RVL_SDK/mem/mem_expHeap.c
+index 74ca6a0..d0ee90e 100644
+--- a/src/RVL_SDK/mem/mem_expHeap.c
++++ b/src/RVL_SDK/mem/mem_expHeap.c
+@@ -1,5 +1,12 @@
+ #include <revolution/mem/expHeap.h>
+ 
++#if defined(MSCHARGED_NATIVE)
++#define __abs(value) __builtin_abs(value)
++#define MEM_EXP_ALIGNMENT ((_Alignof(MEMiHeapHead) > _Alignof(MEMiExpHeapMBlockHead)) ? _Alignof(MEMiHeapHead) : _Alignof(MEMiExpHeapMBlockHead))
++#else
++#define MEM_EXP_ALIGNMENT 4
++#endif
++
+ #define FillFreeMemory(heap, address, size) ((void)0)
+ #define FillNoUseMemory(heap, address, size) ((void)0)
+ 
+@@ -287,8 +294,8 @@ static BOOL RecycleRegion_(MEMiExpHeapHead* expHeap, const MemRegion* region) {
+ MEMHeapHandle MEMCreateExpHeapEx(void* startAddress, u32 size, u16 optFlag) {
+     void* endAddress;
+ 
+-    endAddress = RoundDownPtr(AddU32ToPtr(startAddress, size), 4);
+-    startAddress = RoundUpPtr(startAddress, 4);
++    endAddress = RoundDownPtr(AddU32ToPtr(startAddress, size), MEM_EXP_ALIGNMENT);
++    startAddress = RoundUpPtr(startAddress, MEM_EXP_ALIGNMENT);
+ 
+     if (GetUIntPtr(startAddress) > GetUIntPtr(endAddress) ||
+         GetOffsetFromPtr(startAddress, endAddress) <
+@@ -314,7 +321,7 @@ void* MEMAllocFromExpHeapEx(MEMHeapHandle heap, u32 size, int alignment) {
+         size = 1;
+     }
+ 
+-    size = RoundUp(size, 4);
++    size = RoundUp(size, MEM_EXP_ALIGNMENT);
+     LockHeap(heap);
+ 
+     if (alignment >= 0) {
+diff --git a/src/RVL_SDK/rfl/RFL_NANDLoader.c b/src/RVL_SDK/rfl/RFL_NANDLoader.c
+index c6d7eb6..38b1a24 100644
+--- a/src/RVL_SDK/rfl/RFL_NANDLoader.c
++++ b/src/RVL_SDK/rfl/RFL_NANDLoader.c
+@@ -2,6 +2,23 @@
+ #include <revolution/nand.h>
+ #include <string.h>
+ 
++#if defined(MSCHARGED_NATIVE)
++#include "platform/rfl_resource_transport.h"
++#define RFL_CACHED_HALF(loader, field) ChargedReadRFLCachedHalf((loader)->cache, (loader)->cacheSize, &(field))
++#define RFL_CACHED_WORD(loader, field) ChargedReadRFLCachedWord((loader)->cache, (loader)->cacheSize, &(field))
++#define RFL_CACHED_ADDRESS(cache, size, original, offset) ChargedRFLCachedAddress(cache, size, offset, _Alignof(u32))
++#define RFL_CACHED_COPY(dst, cache, size, original, offset, bytes) ChargedCopyRFLCachedBytes(dst, cache, size, offset, bytes)
++#define RFL_NAND_HALF(field) ChargedReadRFLNANDHalf(&(field))
++#define RFL_NAND_WORD(field) ChargedReadRFLNANDWord(&(field))
++#else
++#define RFL_CACHED_HALF(loader, field) field
++#define RFL_CACHED_WORD(loader, field) field
++#define RFL_CACHED_ADDRESS(cache, size, original, offset) original
++#define RFL_CACHED_COPY(dst, cache, size, original, offset, bytes) memcpy(dst, original, bytes)
++#define RFL_NAND_HALF(field) field
++#define RFL_NAND_WORD(field) field
++#endif
++
+ #define LOADER_HEADER_BUF_1_SIZE 0x100
+ #define LOADER_HEADER_BUF_2_SIZE 0x20
+ #define TEMP_BUF_SIZE 0x400
+@@ -27,7 +44,11 @@ void RFLiInitLoader(void) {
+     loader->headerBuf2 = NULL;
+ }
+ 
++#if defined(MSCHARGED_NATIVE)
++static void __attribute__((noinline)) parseOnmemoryRes_(void) {
++#else
+ static void parseOnmemoryRes_(void) {
++#endif
+     RFLiLoader* loader;
+     u32* offsets;
+     u16* header;
+@@ -36,7 +57,7 @@ static void parseOnmemoryRes_(void) {
+     loader = RFLiGetLoader();
+     offsets = (u32*)loader->cache;
+     header = (u16*)offsets;
+-    loader->version = header[1];
++    loader->version = RFL_CACHED_HALF(loader, header[1]);
+ 
+     for (i = 0; i < RFLiArcID_Max; i++) {
+         u32* offset;
+@@ -46,12 +67,13 @@ static void parseOnmemoryRes_(void) {
+ 
+         offset = (u32*)loader->cache;
+         offset += i + 1;
+-        sectionOffset = *offset;
+-        section = (u16*)((u8*)loader->cache + sectionOffset);
++        sectionOffset = RFL_CACHED_WORD(loader, *offset);
++        section = (u16*)RFL_CACHED_ADDRESS(loader->cache, loader->cacheSize,
++                                           (u8*)loader->cache + sectionOffset, sectionOffset);
+         archive = &loader->archives[i];
+-        archive->numFiles = section[0];
+-        archive->biggestSize = section[1];
+-        archive->offset = *offset + 4;
++        archive->numFiles = RFL_CACHED_HALF(loader, section[0]);
++        archive->biggestSize = RFL_CACHED_HALF(loader, section[1]);
++        archive->offset = RFL_CACHED_WORD(loader, *offset) + 4;
+     }
+ }
+ 
+@@ -71,12 +93,12 @@ static void loadResRead2ndcallback_(void) {
+         if (arc < RFLiArcID_Max) {
+             headerBuf2 = (u32*)loader->headerBuf2;
+             headerBuf1 = &headerBuf1[arc + 1];
+-            loader->archives[arc].numFiles = ((u16*)headerBuf2)[0];
+-            loader->archives[arc].biggestSize = ((u16*)headerBuf2)[1];
+-            loader->archives[arc].offset = *headerBuf1 + 4;
++            loader->archives[arc].numFiles = RFL_NAND_HALF(((u16*)headerBuf2)[0]);
++            loader->archives[arc].biggestSize = RFL_NAND_HALF(((u16*)headerBuf2)[1]);
++            loader->archives[arc].offset = RFL_NAND_WORD(*headerBuf1) + 4;
+             loader->numResources++;
+             switch (RFLiReadAsync(RFLiFileType_Resource, loader->headerBuf2, 32,
+-                                  loadResRead2ndcallback_, *(headerBuf1 + 1))) {
++                                  loadResRead2ndcallback_, RFL_NAND_WORD(*(headerBuf1 + 1)))) {
+             case RFLErrcode_Success:
+             case RFLErrcode_Busy:
+                 break;
+@@ -115,7 +137,7 @@ static void loadResRead1stcallback_(void) {
+     free = FALSE;
+     if (RFLGetAsyncStatus() == RFLErrcode_Success) {
+         headerBuf1 = (u32*)loader->headerBuf1;
+-        loader->version = *(u16*)((u8*)headerBuf1 + 2);
++        loader->version = RFL_NAND_HALF(*(u16*)((u8*)headerBuf1 + 2));
+ 
+ #if defined(VERSION_R4QK01)
+         headerBuf2 = RFLiAlloc(LOADER_HEADER_BUF_2_SIZE);
+@@ -127,7 +149,7 @@ static void loadResRead1stcallback_(void) {
+ 
+         switch (RFLiReadAsync(RFLiFileType_Resource, headerBuf2,
+                               LOADER_HEADER_BUF_2_SIZE, loadResRead2ndcallback_,
+-                              *(headerBuf1 + 1))) {
++                              RFL_NAND_WORD(*(headerBuf1 + 1)))) {
+         case RFLErrcode_Success:
+         case RFLErrcode_Busy:
+             break;
+@@ -220,9 +242,9 @@ RFLErrcode RFLiLoadResourceHeaderAsync(void) {
+ 
+ static u32 getCachedLength_(RFLiLoader* loader, u32 arcIdx, u16 fileIdx) {
+     RFLiArchive* arc = &loader->archives[arcIdx];
+-    const void* arcBuf = (u8*)loader->cache + arc->offset;
+-    const u32 next = ((u32*)arcBuf)[fileIdx + 1];
+-    const u32 self = ((u32*)arcBuf)[fileIdx];
++    const void* arcBuf = RFL_CACHED_ADDRESS(loader->cache, loader->cacheSize, (u8*)loader->cache + arc->offset, arc->offset);
++    const u32 next = RFL_CACHED_WORD(loader, ((u32*)arcBuf)[fileIdx + 1]);
++    const u32 self = RFL_CACHED_WORD(loader, ((u32*)arcBuf)[fileIdx]);
+     return next - self;
+ }
+ 
+@@ -245,8 +267,8 @@ static u32 getNANDLength_(RFLiLoader* loader, u32 arcIdx, u16 fileIdx) {
+         NANDSeek(&file, arc->offset, NAND_SEEK_BEG);
+ 
+         if (NANDRead(&file, tmpBuf, readSize) == readSize) {
+-            const u32 self = ((u32*)tmpBuf)[fileIdx];
+-            const u32 next = ((u32*)tmpBuf)[fileIdx + 1];
++            const u32 self = RFL_NAND_WORD(((u32*)tmpBuf)[fileIdx]);
++            const u32 next = RFL_NAND_WORD(((u32*)tmpBuf)[fileIdx + 1]);
+             length = next - self;
+         }
+ 
+@@ -280,13 +302,13 @@ static void* getCachedFile_(void* dst, RFLiLoader* loader, u32 arcIdx,
+                             u16 fileIdx) {
+     const u8* cache = (u8*)loader->cache;
+     RFLiArchive* arc = &loader->archives[arcIdx];
+-    const void* arcBuf = cache + arc->offset;
+-    const u32 self = ((u32*)arcBuf)[fileIdx];
+-    const u32 next = ((u32*)arcBuf)[fileIdx + 1];
++    const void* arcBuf = RFL_CACHED_ADDRESS(cache, loader->cacheSize, cache + arc->offset, arc->offset);
++    const u32 self = RFL_CACHED_WORD(loader, ((u32*)arcBuf)[fileIdx]);
++    const u32 next = RFL_CACHED_WORD(loader, ((u32*)arcBuf)[fileIdx + 1]);
+     const u32 size = next - self;
+     const u32 src = arc->offset + self + (arc->numFiles * 4);
+ 
+-    memcpy(dst, src + 4 + cache, size);
++    RFL_CACHED_COPY(dst, cache, loader->cacheSize, src + 4 + cache, src + 4, size);
+     return dst;
+ }
+ 
+@@ -321,8 +343,8 @@ static void* getNANDFile_(void* dst, RFLiLoader* loader, u32 arcIdx,
+         NANDSeek(&file, arc->offset, NAND_SEEK_BEG);
+ 
+         if (NANDRead(&file, tmpBuf, readSize) == readSize) {
+-            const u32 next = ((u32*)tmpBuf)[fileIdx + 1];
+-            const u32 self = ((u32*)tmpBuf)[fileIdx];
++            const u32 next = RFL_NAND_WORD(((u32*)tmpBuf)[fileIdx + 1]);
++            const u32 self = RFL_NAND_WORD(((u32*)tmpBuf)[fileIdx]);
+             arcSize = next - self;
+             arcOffset = self;
+         } else {

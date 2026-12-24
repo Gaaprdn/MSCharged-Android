@@ -1,0 +1,32 @@
+Subject: Share original Main Options departure service order
+
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+
+Extract only ApplyItem case6 for the native Main/Options path. Real scene Pop,
+NAV hide, resident audio and frontend bytecode services remain caller-owned.
+Complete game save and other Main actions are outside this selected branch.
+
+Refreshed for decomp 9046e67a: SHMainMenu.cpp keep their upstream text (the
+series' later restore patches made these edits net zero); this patch only adds
+FrontendMainDepartureSteps.h.
+
+diff --git a/include/Game/FE/FrontendMainDepartureSteps.h b/include/Game/FE/FrontendMainDepartureSteps.h
+new file mode 100644
+index 0000000..6d24302
+--- /dev/null
++++ b/include/Game/FE/FrontendMainDepartureSteps.h
+@@ -0,0 +1,14 @@
++#ifndef GAME_FE_FRONTEND_MAIN_DEPARTURE_STEPS_H
++#define GAME_FE_FRONTEND_MAIN_DEPARTURE_STEPS_H
++// Original SHMainMenu::ApplyItem case6, in source service order. Other menu
++// selections and complete game/save readiness remain separate services.
++template<class Pop, class Hide, class Audio, class Next, class Call>
++void FrontendMainApplyOptions(Pop pop, Hide hide, Audio play, Next next, Call call)
++{
++    pop();
++    hide();
++    play(0xB19DBC20, 0, 0, true);
++    next("TransitionMainMenuToOptions");
++    call("TransitionFromMainMenu");
++}
++#endif

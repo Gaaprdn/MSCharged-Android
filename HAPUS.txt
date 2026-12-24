@@ -1,0 +1,5 @@
+# Daftar path yang akan dihapus saat workflow ekstrak berjalan.
+# Format: satu path per baris, diawali "HAPUS: " (baris lain diabaikan).
+# Contoh:
+# HAPUS: file_lama.txt
+# HAPUS: folder_lama

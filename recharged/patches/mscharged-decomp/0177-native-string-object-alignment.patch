@@ -1,0 +1,84 @@
+Subject: Preserve original string algorithms with native temporary Data alignment
+
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+
+Carry the native pointer field of Vector<T, TempStringPoolAllocator> as byte-safe
+four-byte-aligned storage beneath the original methods. Retain the original
+four-byte payload prefix, allocation/free thresholds, counts and growth; refuse
+unreviewed over-aligned element types. Literal original insert/erase methods are
+used by genuine native source. Historical native insertion policies remain only
+under the explicit diagnostic vector profile. The port-owned pointer carrier
+rejects mixing that profile with an original game module.
+
+This is runtime native object ABI, not serialized Wii data. It does not restore
+the separate TempStringAllocator manager or qualify source CRT/static teardown.
+
+diff --git a/include/NL/nlBasicString.h b/include/NL/nlBasicString.h
+index ba514aa..ffd2f1c 100644
+--- a/include/NL/nlBasicString.h
++++ b/include/NL/nlBasicString.h
+@@ -406,7 +406,7 @@ inline bool operator==(const BasicString<CharT, Allocator>& lhs, const char* rhs
+ }
+ 
+ template <typename CharT, typename Allocator>
+-#ifdef MSCHARGED_NATIVE
++#if defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_VECTORS)
+ inline void BasicString<CharT, Allocator>::erase(const CharT* begin, const CharT* end)
+ {
+     const auto* original = mData ? mData->begin() : nullptr;
+@@ -424,7 +424,7 @@ inline void BasicString<CharT, Allocator>::erase(const CharT* begin, const CharT
+ #endif
+ 
+ template <typename CharT, typename Allocator>
+-#ifdef MSCHARGED_NATIVE
++#if defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_VECTORS)
+ inline void BasicString<CharT, Allocator>::insert(CharT* at, const CharT* begin, const CharT* end)
+ {
+     const auto* original = mData ? mData->begin() : nullptr;
+diff --git a/include/NL/nlString.h b/include/NL/nlString.h
+index 07d4c02..8352af3 100644
+--- a/include/NL/nlString.h
++++ b/include/NL/nlString.h
+@@ -155,6 +155,9 @@ public:
+     template <typename T>
+     static T* New(int count, const char*)
+     {
++#if defined(MSCHARGED_NATIVE)
++        static_assert(alignof(T) <= 4, "Original temporary string +4 payload requires a reviewed typed alignment");
++#endif
+         void* ptr = sTempStringAllocatorPool.allocator.pool.Allocate(count * sizeof(T) + 4);
+ #if defined(MSCHARGED_NATIVE)
+         u32 size = count * sizeof(T);
+diff --git a/include/NL/nlVector.h b/include/NL/nlVector.h
+index 5f537c5..f8ce884 100644
+--- a/include/NL/nlVector.h
++++ b/include/NL/nlVector.h
+@@ -3,6 +3,7 @@
+ 
+ #include "NL/nlMemory.h"
+ #ifdef MSCHARGED_NATIVE
++#include "platform/string_object_abi.h"
+ #include <vector>
+ #include <limits>
+ #include <stdexcept>
+@@ -104,7 +105,7 @@ public:
+         insert(mData + mSize, &value, &value + 1);
+     }
+ 
+-#ifdef MSCHARGED_NATIVE
++#if defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_VECTORS)
+     void insert(T* at, const T* begin, const T* end)
+     {
+         const auto count = begin == end ? 0 : end - begin;
+@@ -188,7 +189,11 @@ public:
+         return mData[index];
+     }
+ 
++#ifdef MSCHARGED_NATIVE
++    mscharged::string_abi::VectorPointer<T, Allocator> mData;
++#else
+     T* mData;
++#endif
+     int mSize;
+     int mCapacity;
+ };

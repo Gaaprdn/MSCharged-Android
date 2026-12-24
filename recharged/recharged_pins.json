@@ -1,0 +1,82 @@
+{
+  "extern/abseil-cpp": {
+    "commit": "4447c7562e3bc702ade25105912dce503f0c4010",
+    "url": "https://github.com/abseil/abseil-cpp.git"
+  },
+  "extern/aurora": {
+    "commit": "d664382f57002fbff143911c81b06b7e7a4b3ab4",
+    "url": "https://github.com/encounter/aurora.git"
+  },
+  "extern/corrosion": {
+    "commit": "1499b14e4906a2890f5cee1547c8848db261753d",
+    "url": "https://github.com/corrosion-rs/corrosion.git"
+  },
+  "extern/dawn": {
+    "commit": "1155e0ed531126f33a1279afa029349651ca1c93",
+    "url": "https://github.com/encounter/dawn.git"
+  },
+  "extern/fmt": {
+    "commit": "407c905e45ad75fc29bf0f9bb7c5c2fd3475976f",
+    "url": "https://github.com/fmtlib/fmt.git"
+  },
+  "extern/freetype": {
+    "commit": "0a0221a1347e2f1e07c395263540026e9a0aa7c7",
+    "url": "https://github.com/freetype/freetype.git"
+  },
+  "extern/imgui": {
+    "commit": "4806a1924ff6181180bf5e4b8b79ab4394118875",
+    "url": "https://github.com/ocornut/imgui.git"
+  },
+  "extern/libpng": {
+    "commit": "3061454d980de7d53608f594194cfac722721d2a",
+    "url": "https://github.com/pnggroup/libpng.git"
+  },
+  "extern/libusb": {
+    "commit": "87a55632db62c9bdc58cd31d3ccfa673f1bb017f",
+    "url": "https://github.com/libusb/libusb.git"
+  },
+  "extern/mscharged-decomp": {
+    "commit": "8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8",
+    "url": "https://github.com/yannicksuter/mscharged-decomp.git"
+  },
+  "extern/nod": {
+    "commit": "ebd80cac99b48a323200d84365e07a58cc27412d",
+    "url": "https://github.com/encounter/nod.git"
+  },
+  "extern/sdl": {
+    "commit": "8e37db5e797b6167f3a00d697d816a684bd259c7",
+    "url": "https://github.com/libsdl-org/SDL.git"
+  },
+  "extern/sdl3on2": {
+    "commit": "fbe120f5020f8bdcb9cbf5ae28d9859b29781119",
+    "url": "https://github.com/new-coke/sdl3on2.git"
+  },
+  "extern/spirv-cross": {
+    "commit": "f11ba9f0b21ba8fc15153d50a2a1ae31ab1cf8f7",
+    "url": "https://github.com/KhronosGroup/SPIRV-Cross.git"
+  },
+  "extern/sqlite": {
+    "commit": "a5333afb9ad1aa473f8963b92caeaa955f47dc74",
+    "url": "https://github.com/sqlite/sqlite.git"
+  },
+  "extern/tracy": {
+    "commit": "30997d5ca6bb632cc10807a1da8a6d3de0aeeb3c",
+    "url": "https://github.com/wolfpld/tracy.git"
+  },
+  "extern/uam": {
+    "commit": "5a5afc2bae8b55409ab36ba45be63fcb73f68993",
+    "url": "https://github.com/devkitPro/uam.git"
+  },
+  "extern/xxhash": {
+    "commit": "e626a72bc2321cd320e953a0ccf1584cad60f363",
+    "url": "https://github.com/Cyan4973/xxHash.git"
+  },
+  "extern/zlib-ng": {
+    "commit": "12731092979c6d07f42da27da673a9f6c7b13586",
+    "url": "https://github.com/zlib-ng/zlib-ng.git"
+  },
+  "extern/zstd": {
+    "commit": "f8745da6ff1ad1e7bab384bd1f9d742439278e99",
+    "url": "https://github.com/facebook/zstd.git"
+  }
+}

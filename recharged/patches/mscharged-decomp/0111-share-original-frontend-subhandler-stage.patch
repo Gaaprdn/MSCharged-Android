@@ -1,0 +1,22 @@
+Subject: Share original inherited empty frontend subhandler stage
+
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+
+Selected Main/Options native visual owners call the same inherited stage;
+full SceneCreated and FEScene state6 remain separate dependencies.
+
+Refreshed for decomp 9046e67a: BaseSceneHandler.h keep their upstream text (the
+series' later restore patches made these edits net zero).
+
+diff --git a/include/Game/FE/FrontendSubhandlerSteps.h b/include/Game/FE/FrontendSubhandlerSteps.h
+new file mode 100644
+index 0000000..9bac399
+--- /dev/null
++++ b/include/Game/FE/FrontendSubhandlerSteps.h
+@@ -0,0 +1,6 @@
++#ifndef FRONTEND_SUBHANDLER_STEPS_H
++#define FRONTEND_SUBHANDLER_STEPS_H
++// Exact inherited BaseSceneHandler implementation. Main and Options do not
++// override it. This empty stage does not complete either SceneCreated.
++inline void FrontendBaseHandlerInitializeSubHandlers() { }
++#endif

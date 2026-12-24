@@ -1,0 +1,33 @@
+From: mscharged native port
+Subject: [PATCH] Retain genuine NetworkSession event-owner pointer width
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+
+The two original session fields are real event owner addresses. Use the
+existing native EventOwnerHandle ABI before original Add, preserving all
+source callbacks/arguments and the console uint casts.
+
+diff --git a/src/Game/NetworkSession.cpp b/src/Game/NetworkSession.cpp
+index a369e29..f2b9e86 100644
+--- a/src/Game/NetworkSession.cpp
++++ b/src/Game/NetworkSession.cpp
+@@ -2002,12 +2002,20 @@ static inline void RegisterLoadedGameActions(NetworkSession* session)
+     Function<FnVoidVoid> first(BindMember(session, &NetworkSession::OnPauseGame));
+     TypedEvent0<void>* pauseEvent
+         = &g_pGame->mEventQueue.mPauseGameEvent;
++#if defined(MSCHARGED_NATIVE)
++    pauseEvent->Add(first, reinterpret_cast<EventOwnerHandle>(&session->mPauseEventOwner), -1);
++#else
+     pauseEvent->Add(first, (unsigned int)&session->mPauseEventOwner, -1);
++#endif
+ 
+     Function<FnVoidVoid> second(BindMember(session, &NetworkSession::OnResumingGame));
+     TypedEvent0<void>* resumingEvent
+         = &g_pGame->mEventQueue.mResumingGameEvent;
++#if defined(MSCHARGED_NATIVE)
++    resumingEvent->Add(second, reinterpret_cast<EventOwnerHandle>(&session->mResumingEventOwner), -1);
++#else
+     resumingEvent->Add(second, (unsigned int)&session->mResumingEventOwner, -1);
++#endif
+ 
+     if (NetTournManager::Instance()->mState != NET_TOURN_INACTIVE)
+     {

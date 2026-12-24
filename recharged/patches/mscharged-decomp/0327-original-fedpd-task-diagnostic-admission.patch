@@ -1,0 +1,27 @@
+From: mscharged-port native integration
+Subject: [PATCH] Admit the literal original FEDPD task in the selected frontend diagnostic
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+
+Temporary diagnostic exclusion retirement only. Preserve the existing task
+constructor, AddTasks statement position, priority13 and state mask5.
+Normal and console projections are unchanged. No host pointer dispatch.
+
+diff --git a/src/Game/main.cpp b/src/Game/main.cpp
+index a9acb2b..504d8e1 100644
+--- a/src/Game/main.cpp
++++ b/src/Game/main.cpp
+@@ -808,14 +808,12 @@ static void AddTasks()
+ #if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_TASK_CADENCE)
+     nlTaskManager::AddTask(&networkUpdateTask, 17, (u32)-1);
+ #endif // unqualified unrelated task registration remains omitted
+-#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_TASK_CADENCE)
+ #if defined(VERSION_R4QK01)
+     nlTaskManager::AddTask(&feDPDTask, 13,
+         TASK_PAUSED | TASK_FRONTEND | TASK_HOME_BUTTON_MENU);
+ #else
+     nlTaskManager::AddTask(&feDPDTask, 13, 5);
+ #endif
+-#endif // unqualified unrelated task registration remains omitted
+ #if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_TASK_CADENCE)
+     nlTaskManager::AddTask(
+         &flashMemoryTask, 13, (u32)-1);

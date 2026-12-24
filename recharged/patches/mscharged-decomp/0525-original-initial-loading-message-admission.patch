@@ -1,0 +1,25 @@
+From: mscharged-port native source preparation
+Subject: [PATCH] Admit the literal original initial loading message in frontend main
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+Classification: explicit temporary original frontend loading-message admission.
+
+At its original post-glStartup position, admit DisplayLoadingMessageFast
+through a frontend-only default-off definition. Preserve the whole original
+loading bitmap and GX/VI/XFB/allocator pipeline. Do not enable the historical
+MAIN_LOADING_MESSAGE definition or alter its other diagnostic exit branch.
+No game request, screen content, timing, frame logic or resource owner changes.
+
+diff --git a/src/Game/main.cpp b/src/Game/main.cpp
+index cd98096..bbc29d6 100644
+--- a/src/Game/main.cpp
++++ b/src/Game/main.cpp
+@@ -564,7 +564,8 @@ static void Initialize()
+             &resetTask)));
+ 
+ #endif // DVD/reset registration remains outside this selected loading gate
+-#if !defined(MSCHARGED_DIAGNOSTIC_MAIN_BOOTSTRAP) || defined(MSCHARGED_DIAGNOSTIC_MAIN_LOADING_MESSAGE)
++#if !defined(MSCHARGED_DIAGNOSTIC_MAIN_BOOTSTRAP) || defined(MSCHARGED_DIAGNOSTIC_MAIN_LOADING_MESSAGE) \
++    || (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_INITIAL_LOADING_MESSAGE))
+     DisplayLoadingMessageFast();
+ #endif
+ #if !defined(MSCHARGED_DIAGNOSTIC_MAIN_BOOTSTRAP)

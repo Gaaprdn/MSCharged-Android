@@ -1,0 +1,375 @@
+Subject: Restore whole original camera source for native production
+
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+
+Restore CameraMan, DebugCam and animcam directly from the pinned reconstructed
+source, including ordinary camera allocations, source callbacks/factories,
+filters, original global construction and the local frontend asset catalog.
+Keep prototype camera ownership, constructor writes, deleted copying and
+checked playback/controls only under an explicit diagnostic camera profile.
+Require that profile for extracted camera helpers and reject it in game modules.
+
+Retain the existing native unsigned 32-bit noise transport that implements the
+original Wii wraparound. Restore original filter requests and Reset behavior;
+extra validation and initialization are diagnostic only. A native complete-type
+include satisfies immediate checking of the original DrawableCharacter Replay
+template; its pointer carrier and original source algorithms are unchanged.
+
+This corrects source selection and compilation. It does not establish full
+camera data decoding, source/provider lifetime, gameplay or scene startup.
+
+Refreshed for decomp 9046e67a: src/Game/Camera/CameraMan.cpp keeps its upstream
+text throughout, so this patch no longer touches it.
+
+diff --git a/include/Game/Camera/BaseCam.h b/include/Game/Camera/BaseCam.h
+index d2ade81..dde5139 100644
+--- a/include/Game/Camera/BaseCam.h
++++ b/include/Game/Camera/BaseCam.h
+@@ -1,11 +1,15 @@
+ #ifndef _BASECAM_H_
+ #define _BASECAM_H_
+ 
++#if defined(MSCHARGED_GAME_MODULE) && defined(MSCHARGED_DIAGNOSTIC_CAMERAS)
++#error Original game modules must not consume diagnostic camera behavior
++#endif
++
+ #include "Game/Camera/rumblefilter.h"
+ #include "NL/nlMath.h"
+ 
+ #include <string.h>
+-#ifdef MSCHARGED_NATIVE
++#ifdef MSCHARGED_DIAGNOSTIC_CAMERAS
+ #include <cstddef>
+ #endif
+ 
+@@ -31,7 +35,7 @@ class cBaseCamera
+ public:
+     cBaseCamera()
+     {
+-#ifdef MSCHARGED_NATIVE
++#ifdef MSCHARGED_DIAGNOSTIC_CAMERAS
+         m_next = m_prev = nullptr;
+ #endif
+         mUpVector.x = 0.0f;
+@@ -40,7 +44,7 @@ public:
+         memset(m_pFilter, 0, sizeof(m_pFilter));
+     }
+ 
+-#ifdef MSCHARGED_NATIVE
++#ifdef MSCHARGED_DIAGNOSTIC_CAMERAS
+     virtual ~cBaseCamera();
+     static void* operator new(std::size_t size);
+     static void* operator new(std::size_t size, unsigned alignment, bool fromEnd);
+diff --git a/include/Game/Camera/FrontendCameraCatalog.h b/include/Game/Camera/FrontendCameraCatalog.h
+index b31609f..c973b18 100644
+--- a/include/Game/Camera/FrontendCameraCatalog.h
++++ b/include/Game/Camera/FrontendCameraCatalog.h
+@@ -1,3 +1,10 @@
++#ifndef MSCHARGED_DIAGNOSTIC_CAMERAS
++#error This camera helper is for explicit diagnostics only
++#endif
++#if defined(MSCHARGED_GAME_MODULE) && defined(MSCHARGED_DIAGNOSTIC_CAMERAS)
++#error Original game modules must not consume diagnostic camera helpers
++#endif
++
+ #ifndef _FRONTENDCAMERACATALOG_H_
+ #define _FRONTENDCAMERACATALOG_H_
+ 
+diff --git a/include/Game/Camera/FrontendCameraCatalog.inc b/include/Game/Camera/FrontendCameraCatalog.inc
+index 8978eba..6fb2ee9 100644
+--- a/include/Game/Camera/FrontendCameraCatalog.inc
++++ b/include/Game/Camera/FrontendCameraCatalog.inc
+@@ -1,3 +1,10 @@
++#ifndef MSCHARGED_DIAGNOSTIC_CAMERAS
++#error This camera helper is for explicit diagnostics only
++#endif
++#if defined(MSCHARGED_GAME_MODULE) && defined(MSCHARGED_DIAGNOSTIC_CAMERAS)
++#error Original game modules must not consume diagnostic camera helpers
++#endif
++
+     { "art/fe/environments/cameras/camera_idle.cam", "fechoosecaptains" },
+     { "art/fe/environments/cameras/camera_idle_start.cam", "fetitleidlecam" },
+     { "art/fe/environments/cameras/camera_eject.cam", "feejectcam" },
+diff --git a/include/Game/Drawable/DrawableCharacter.h b/include/Game/Drawable/DrawableCharacter.h
+index 2fb1e01..97921cc 100644
+--- a/include/Game/Drawable/DrawableCharacter.h
++++ b/include/Game/Drawable/DrawableCharacter.h
+@@ -10,6 +10,10 @@
+ #include "Game/SAnim/pnFeather.h"
+ #include "Game/SAnim/pnSingleAxisBlender.h"
+ #include "Game/SAnim/pnScaleBlender.h"
++#ifdef MSCHARGED_NATIVE
++// Native compilers check the non-dependent Replay template body immediately.
++#include "Game/SAnim/pnSAnimController.h"
++#endif
+ 
+ struct glModel;
+ class cPoseNode;
+diff --git a/src/Game/Camera/AnimatedCameraNative.cpp b/src/Game/Camera/AnimatedCameraNative.cpp
+index e4a257d..3a00357 100644
+--- a/src/Game/Camera/AnimatedCameraNative.cpp
++++ b/src/Game/Camera/AnimatedCameraNative.cpp
+@@ -1,3 +1,10 @@
++#ifndef MSCHARGED_DIAGNOSTIC_CAMERAS
++#error This camera helper is for explicit diagnostics only
++#endif
++#if defined(MSCHARGED_GAME_MODULE) && defined(MSCHARGED_DIAGNOSTIC_CAMERAS)
++#error Original game modules must not consume diagnostic camera helpers
++#endif
++
+ // Original authored camera equations; host service inputs are explicit.
+ #include "runtime/animated_camera.h"
+ #include "Game/Camera/CameraMan.h"
+diff --git a/src/Game/Camera/CameraCore.cpp b/src/Game/Camera/CameraCore.cpp
+index a382fc0..303b6a6 100644
+--- a/src/Game/Camera/CameraCore.cpp
++++ b/src/Game/Camera/CameraCore.cpp
+@@ -1,3 +1,10 @@
++#ifndef MSCHARGED_DIAGNOSTIC_CAMERAS
++#error This camera helper is for explicit diagnostics only
++#endif
++#if defined(MSCHARGED_GAME_MODULE) && defined(MSCHARGED_DIAGNOSTIC_CAMERAS)
++#error Original game modules must not consume diagnostic camera helpers
++#endif
++
+ // Original camera core selected independently of asset/gameplay factories.
+ #include "Game/Camera/CameraMan.h"
+ #include "Game/Camera/noisefilter.h"
+diff --git a/src/Game/Camera/CameraData.cpp b/src/Game/Camera/CameraData.cpp
+index 8d54b50..957d653 100644
+--- a/src/Game/Camera/CameraData.cpp
++++ b/src/Game/Camera/CameraData.cpp
+@@ -1,3 +1,10 @@
++#ifndef MSCHARGED_DIAGNOSTIC_CAMERAS
++#error This camera helper is for explicit diagnostics only
++#endif
++#if defined(MSCHARGED_GAME_MODULE) && defined(MSCHARGED_DIAGNOSTIC_CAMERAS)
++#error Original game modules must not consume diagnostic camera helpers
++#endif
++
+ #include "Game/Camera/animcam.h"
+ #include "NL/nlMemory.h"
+ 
+diff --git a/src/Game/Camera/CameraMath.cpp b/src/Game/Camera/CameraMath.cpp
+index 272534a..bb9065e 100644
+--- a/src/Game/Camera/CameraMath.cpp
++++ b/src/Game/Camera/CameraMath.cpp
+@@ -1,3 +1,10 @@
++#ifndef MSCHARGED_DIAGNOSTIC_CAMERAS
++#error This camera helper is for explicit diagnostics only
++#endif
++#if defined(MSCHARGED_GAME_MODULE) && defined(MSCHARGED_DIAGNOSTIC_CAMERAS)
++#error Original game modules must not consume diagnostic camera helpers
++#endif
++
+ // Original scalar helpers selected independently of gameplay/frame tasks.
+ float Interpolate(float fMin, float fMax, float fPercent)
+ {
+diff --git a/src/Game/Camera/DebugCam.cpp b/src/Game/Camera/DebugCam.cpp
+index d33a9b4..394b76b 100644
+--- a/src/Game/Camera/DebugCam.cpp
++++ b/src/Game/Camera/DebugCam.cpp
+@@ -1,5 +1,4 @@
+ #include "Game/Task/GameTaskState.h"
+-#ifndef MSCHARGED_NATIVE
+ #include "revolution/types.h"
+ #include "NL/nlDLListContainer.inl"
+ #include "NL/plat/PlatPadManager.h"
+@@ -400,4 +399,3 @@ void cDebugCamera::Update(float dt)
+ 
+     glMatrixLookAt(m_matView, m_vecCamera, m_vecTarget, vecUp);
+ }
+-#endif // !MSCHARGED_NATIVE
+diff --git a/src/Game/Camera/DebugCameraNative.cpp b/src/Game/Camera/DebugCameraNative.cpp
+index 7b58dee..80ddca8 100644
+--- a/src/Game/Camera/DebugCameraNative.cpp
++++ b/src/Game/Camera/DebugCameraNative.cpp
+@@ -1,3 +1,10 @@
++#ifndef MSCHARGED_DIAGNOSTIC_CAMERAS
++#error This camera helper is for explicit diagnostics only
++#endif
++#if defined(MSCHARGED_GAME_MODULE) && defined(MSCHARGED_DIAGNOSTIC_CAMERAS)
++#error Original game modules must not consume diagnostic camera helpers
++#endif
++
+ #include "Game/Camera/DebugCam.h"
+ #include "Game/MathHelpers.h"
+ #include "NL/gl/glMatrix.h"
+diff --git a/src/Game/Camera/animcam.cpp b/src/Game/Camera/animcam.cpp
+index 82bb98c..d484a46 100644
+--- a/src/Game/Camera/animcam.cpp
++++ b/src/Game/Camera/animcam.cpp
+@@ -61,7 +61,6 @@ static inline const char* GetCameraName(nlChunk* chunk)
+     return name;
+ }
+ 
+-#ifndef MSCHARGED_NATIVE
+ cCameraData::cCameraData()
+ {
+     next = NULL;
+@@ -88,8 +87,6 @@ cCameraData::~cCameraData()
+     }
+ }
+ 
+-#endif
+-
+ bool LoadAnimCameraData(nlChunk* outerChunk, nlChunk* outerEnd, cCameraData* pAnimCameraData, bool ownsKeyData)
+ {
+     pAnimCameraData->ownsKeyData = ownsKeyData;
+@@ -256,7 +253,6 @@ void cAnimCamera::FreeCameraAnimations()
+     m_cameraDataList = NULL;
+ }
+ 
+-#ifndef MSCHARGED_NATIVE
+ cAnimCamera::cAnimCamera()
+ {
+     m_bUseSimulationTime = false;
+@@ -275,15 +271,11 @@ cAnimCamera::cAnimCamera()
+     m_bCyclic = true;
+     m_matView.SetIdentity();
+ }
+-#endif
+ 
+-#ifndef MSCHARGED_NATIVE
+ cAnimCamera::~cAnimCamera()
+ {
+ }
+-#endif
+ 
+-#ifndef MSCHARGED_NATIVE
+ void cAnimCamera::SetAnimationTime(float fTime, bool bUpdateView)
+ {
+     m_fAnimationTime = fTime;
+@@ -292,18 +284,14 @@ void cAnimCamera::SetAnimationTime(float fTime, bool bUpdateView)
+         BuildAnimViewMatrix(m_matView);
+     }
+ }
+-#endif
+ 
+-#ifndef MSCHARGED_NATIVE
+ static inline float CameraKeyDistanceSquared(const nlVector3& first, const nlVector3& second)
+ {
+     nlVector3 delta;
+     nlVec3Sub(delta, first, second);
+     return delta.GetLengthSq3D();
+ }
+-#endif
+ 
+-#ifndef MSCHARGED_NATIVE
+ void cAnimCamera::BuildAnimViewMatrix(nlMatrix4& mView)
+ {
+     float fRealIndex = m_fAnimationTime * (float)(m_pActiveCameraData->m_uKeyCount - 1);
+@@ -411,7 +399,6 @@ void cAnimCamera::BuildAnimViewMatrix(nlMatrix4& mView)
+     m_FocalLength = dofBehindTarget * fScale + focalLength;
+     DepthOfFieldManager::instance.m_fDistanceFromCamera = m_FocalLength;
+ }
+-#endif
+ 
+ void cAnimCamera::UnselectCameraAnimation()
+ {
+@@ -438,7 +425,6 @@ void cAnimCamera::SelectCameraAnimation(const char* name)
+     BuildAnimViewMatrix(m_matView);
+ }
+ 
+-#ifndef MSCHARGED_NATIVE
+ void cAnimCamera::Update(float dt)
+ {
+     if (!m_LetManagerDoUpdate)
+@@ -447,9 +433,7 @@ void cAnimCamera::Update(float dt)
+     }
+     ManualUpdate(dt);
+ }
+-#endif
+ 
+-#ifndef MSCHARGED_NATIVE
+ float cAnimCamera::ManualUpdate(float dt)
+ {
+     float overrun = 0.0f;
+@@ -496,4 +480,3 @@ float cAnimCamera::ManualUpdate(float dt)
+     BuildAnimViewMatrix(m_matView);
+     return overrun;
+ }
+-#endif
+diff --git a/src/Game/Camera/noisefilter.cpp b/src/Game/Camera/noisefilter.cpp
+index 78cd562..ff02042 100644
+--- a/src/Game/Camera/noisefilter.cpp
++++ b/src/Game/Camera/noisefilter.cpp
+@@ -2,8 +2,10 @@
+ 
+ #include <math.h>
+ #ifdef MSCHARGED_NATIVE
+-#include "runtime/cameras.h"
+ #include <cstdint>
++#endif
++#ifdef MSCHARGED_DIAGNOSTIC_CAMERAS
++#include "runtime/cameras.h"
+ #include <cmath>
+ #include <stdexcept>
+ #endif
+@@ -31,7 +33,7 @@ cNoiseFilter::cNoiseFilter()
+ void cNoiseFilter::Start(
+     nlVector3 amplitude, float frequency, float duration)
+ {
+-#ifdef MSCHARGED_NATIVE
++#ifdef MSCHARGED_DIAGNOSTIC_CAMERAS
+     mscharged::CheckCameraVector(amplitude);
+     if (!std::isfinite(frequency) || !std::isfinite(duration)) throw std::invalid_argument("Invalid camera noise parameters");
+ #endif
+@@ -54,7 +56,7 @@ void cNoiseFilter::Start(
+ 
+ void cNoiseFilter::Reset()
+ {
+-#ifdef MSCHARGED_NATIVE
++#ifdef MSCHARGED_DIAGNOSTIC_CAMERAS
+     mDisplacement = {};
+ #endif
+     mSampleIndex = -1;
+@@ -80,7 +82,7 @@ inline void cNoiseFilter::UpdateSample(int index, int sample)
+ 
+ void cNoiseFilter::Update(float dt)
+ {
+-#ifdef MSCHARGED_NATIVE
++#ifdef MSCHARGED_DIAGNOSTIC_CAMERAS
+     mscharged::CheckCameraDelta(dt);
+ #endif
+     nlVec3Set(mDisplacement, 0.0f, 0.0f, 0.0f);
+@@ -89,7 +91,7 @@ void cNoiseFilter::Update(float dt)
+         return;
+     }
+ 
+-#ifdef MSCHARGED_NATIVE
++#ifdef MSCHARGED_DIAGNOSTIC_CAMERAS
+     mscharged::CheckNoiseUpdate(mElapsedTime, mFrequency, dt);
+ #endif
+     mElapsedTime += dt;
+diff --git a/src/Game/Camera/rumblefilter.cpp b/src/Game/Camera/rumblefilter.cpp
+index 95f1b8f..e8bceee 100644
+--- a/src/Game/Camera/rumblefilter.cpp
++++ b/src/Game/Camera/rumblefilter.cpp
+@@ -2,7 +2,7 @@
+ #include "Game/Camera/rumblefilter.h"
+ 
+ #include "NL/nlTask.h"
+-#ifdef MSCHARGED_NATIVE
++#ifdef MSCHARGED_DIAGNOSTIC_CAMERAS
+ #include "runtime/cameras.h"
+ #include "runtime/tasks.h"
+ #include <cmath>
+@@ -40,7 +40,7 @@ void cRumbleFilter::Reset()
+ 
+ void cRumbleFilter::Rumble(float x, float y, float ks, float kd)
+ {
+-#ifdef MSCHARGED_NATIVE
++#ifdef MSCHARGED_DIAGNOSTIC_CAMERAS
+     if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(ks) || !std::isfinite(kd))
+         throw std::invalid_argument("Invalid camera rumble parameters");
+ #endif
+@@ -54,7 +54,7 @@ void cRumbleFilter::Rumble(float x, float y, float ks, float kd)
+ 
+ void cRumbleFilter::Update(float dt)
+ {
+-#ifdef MSCHARGED_NATIVE
++#ifdef MSCHARGED_DIAGNOSTIC_CAMERAS
+     mscharged::CheckCameraDelta(dt);
+     mscharged::CheckNativeTaskThread();
+ #endif

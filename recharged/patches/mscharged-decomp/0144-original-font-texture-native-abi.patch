@@ -1,0 +1,387 @@
+Subject: Adapt original FontManager callbacks and Wii texture data to native SDK ABI
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+
+Preserve original font requests, registration/fallback/completion decisions and
+platform texture algorithms. Adapt real callback pointers and game ownership,
+Wii32/16 big-endian texture/directory fields, and canonical native GX/TLUT
+object sizes/signatures. No font loader/resource manager replica is introduced.
+This bounded compiler/data/SDK milestone does not establish original texture
+loading callbacks, GPU upload, font readiness, or Credits drawing.
+
+Refreshed for decomp 9046e67a: glxTexture.cpp now includes the canonical
+revolution/gx/GXTexture_fwd.h, whose console branch declares the texture object
+types itself. Its native branch includes Aurora's texture declarations.
+
+diff --git a/include/Game/Font/fontmanager.h b/include/Game/Font/fontmanager.h
+index 5cb7cfe..91dce5f 100644
+--- a/include/Game/Font/fontmanager.h
++++ b/include/Game/Font/fontmanager.h
+@@ -3,6 +3,15 @@
+ 
+ #include "NL/nlDLListContainer.h"
+ #include "NL/nlSingleton.h"
++#if defined(MSCHARGED_NATIVE)
++#include "NL/nlMemory.h"
++#include <stdint.h>
++typedef uintptr_t FontAsyncParam;
++typedef u32 FontWord;
++#else
++typedef unsigned long FontAsyncParam;
++typedef unsigned long FontWord;
++#endif
+ 
+ class nlFont;
+ class GLResourcePool;
+@@ -10,6 +19,14 @@ class GLResourcePool;
+ class FontManager : public nlSingleton<FontManager>
+ {
+ public:
++#if defined(MSCHARGED_NATIVE)
++    static void* operator new(size_t size) { return nlMalloc(size); }
++    static void* operator new(size_t size, unsigned int alignment, bool fromEnd)
++    { return nlMalloc(size, alignment, fromEnd); }
++    static void operator delete(void* pointer) noexcept { nlFree(pointer); }
++    static void operator delete(void* pointer, unsigned int, bool) noexcept
++    { nlFree(pointer); }
++#endif
+     FontManager();
+     virtual ~FontManager();
+ 
+@@ -18,9 +35,9 @@ public:
+     bool LoadFont(const char* szBundleFilename, const char* szFileName, const char* szFileFontName);
+     void SetResourcePool(GLResourcePool* pResourcePool);
+ 
+-    static void BundleOpenComplete(void*, unsigned long, unsigned long uParam);
+-    static void FontDescriptionLoadComplete(void* buffer, unsigned long, unsigned long uParam);
+-    static void TextureLoadComplete(void* buffer, unsigned long uReadSize, unsigned long uParam);
++    static void BundleOpenComplete(void*, unsigned long, FontAsyncParam uParam);
++    static void FontDescriptionLoadComplete(void* buffer, unsigned long, FontAsyncParam uParam);
++    static void TextureLoadComplete(void* buffer, unsigned long uReadSize, FontAsyncParam uParam);
+ 
+     /* 0x04 */ nlDLListSlotPool<nlFont*> m_fonts;
+     /* 0x20 */ GLResourcePool* m_pResourcePool;
+diff --git a/include/NL/glx/glxTexture.h b/include/NL/glx/glxTexture.h
+index c928d97..cb8c23d 100644
+--- a/include/NL/glx/glxTexture.h
++++ b/include/NL/glx/glxTexture.h
+@@ -5,6 +5,10 @@
+ #include "NL/gl/glTextureManager.h"
+ 
+ #include <string.h>
++#if defined(MSCHARGED_NATIVE)
++#include <dolphin/gx/GXStruct.h>
++#include <stddef.h>
++#endif
+ 
+ class GLView;
+ struct glTextureBinding;
+@@ -25,26 +29,64 @@ enum eGXTextureFormat
+     GXTex_Num = 9,
+ };
+ 
++#if defined(MSCHARGED_NATIVE)
++// Serialized Wii texture words stay big-endian and at their authored widths.
++// Decode only when the original platform code reads a field; pixel and palette
++// data following these records remain byte-identical to the disc payload.
++template <typename T>
++struct glTextureData
++{
++    static_assert(sizeof(T) == 2 || sizeof(T) == 4, "Wii texture scalar width");
++    u8 bytes[sizeof(T)];
++
++    operator T() const
++    {
++        u32 value = 0;
++        for (size_t i = 0; i < sizeof(T); ++i)
++            value = (value << 8) | bytes[i];
++        return static_cast<T>(value);
++    }
++
++    glTextureData& operator=(T value)
++    {
++        u32 word = static_cast<u32>(value);
++        for (size_t i = sizeof(T); i != 0; --i)
++        {
++            bytes[i - 1] = static_cast<u8>(word);
++            word >>= 8;
++        }
++        return *this;
++    }
++};
++typedef glTextureData<u32> glTextureDataWord;
++typedef glTextureData<u16> glTextureDataHalf;
++typedef glTextureData<eGXTextureFormat> glTextureDataFormat;
++#else
++typedef unsigned long glTextureDataWord;
++typedef unsigned short glTextureDataHalf;
++typedef eGXTextureFormat glTextureDataFormat;
++#endif
++
+ struct GXTextureHeader
+ {
+-    /* 0x00 */ unsigned long numLevels;
+-    /* 0x04 */ eGXTextureFormat format;
++    /* 0x00 */ glTextureDataWord numLevels;
++    /* 0x04 */ glTextureDataFormat format;
+     /* 0x08 */ unsigned char numBits[4];
+     /* 0x0C */ unsigned char missingTexture;
+     /* 0x0D */ unsigned char _pad0D;
+-    /* 0x0E */ unsigned short width;
+-    /* 0x10 */ unsigned short height;
++    /* 0x0E */ glTextureDataHalf width;
++    /* 0x10 */ glTextureDataHalf height;
+     /* 0x12 */ unsigned char _pad12[2];
+-    /* 0x14 */ unsigned long numEntries;
+-    /* 0x18 */ unsigned long _pad18[2];
++    /* 0x14 */ glTextureDataWord numEntries;
++    /* 0x18 */ glTextureDataWord _pad18[2];
+ };
+ 
+ struct BundleEntry
+ {
+-    /* 0x00 */ unsigned long hash;
+-    /* 0x04 */ unsigned long offset;
+-    /* 0x08 */ unsigned long fileSize;
+-    /* 0x0C */ unsigned long pad;
++    /* 0x00 */ glTextureDataWord hash;
++    /* 0x04 */ glTextureDataWord offset;
++    /* 0x08 */ glTextureDataWord fileSize;
++    /* 0x0C */ glTextureDataWord pad;
+ };
+ 
+ struct glTexBundleDict : public BundleEntry
+@@ -53,12 +95,20 @@ struct glTexBundleDict : public BundleEntry
+ 
+ struct BundleHeader
+ {
+-    unsigned long magic;
+-    unsigned long numTextures;
+-    unsigned long pad1;
+-    unsigned long pad2;
++    glTextureDataWord magic;
++    glTextureDataWord numTextures;
++    glTextureDataWord pad1;
++    glTextureDataWord pad2;
+ };
+ 
++#if defined(MSCHARGED_NATIVE)
++static_assert(sizeof(GXTextureHeader) == 32, "Wii texture header must remain 32 bytes");
++static_assert(offsetof(GXTextureHeader, width) == 14, "Wii texture width offset");
++static_assert(offsetof(GXTextureHeader, numEntries) == 20, "Wii palette count offset");
++static_assert(sizeof(BundleHeader) == 16 && sizeof(glTexBundleDict) == 16,
++    "Wii texture bundle records must remain 16 bytes");
++#endif
++
+ class PlatTexture
+ {
+ public:
+@@ -113,8 +163,15 @@ public:
+     /* 0x18 */ void* m_LinearData;
+     /* 0x1C */ u16* m_PaletteData;
+     /* 0x20 */ u8 m_Bits[4];
++#if defined(MSCHARGED_NATIVE)
++    // Aurora's native GX objects include host pointers. Match both their SDK
++    // storage size and the alignment required by those internal pointers.
++    alignas(void*) u32 m_TexObj[sizeof(GXTexObj) / sizeof(u32)];
++    alignas(void*) u32 m_TlutObj[sizeof(GXTlutObj) / sizeof(u32)];
++#else
+     /* 0x24 */ u32 m_TexObj[8];
+     /* 0x44 */ u32 m_TlutObj[3];
++#endif
+ };
+ 
+ PlatTexture* glx_GetTex(unsigned long handle);
+diff --git a/libs/RVL_SDK/include/revolution/gx/GXTexture_fwd.h b/libs/RVL_SDK/include/revolution/gx/GXTexture_fwd.h
+index a37f047..20286e0 100644
+--- a/libs/RVL_SDK/include/revolution/gx/GXTexture_fwd.h
++++ b/libs/RVL_SDK/include/revolution/gx/GXTexture_fwd.h
+@@ -1,6 +1,10 @@
+ #ifndef RVL_SDK_GX_TEXTURE_FWD_H
+ #define RVL_SDK_GX_TEXTURE_FWD_H
+ 
++#if defined(MSCHARGED_NATIVE)
++// Aurora owns the canonical native texture object types and calls.
++#include <dolphin/gx/GXTexture.h>
++#else
+ #include <revolution/gx/GXPublicTypes.h>
+ #include <revolution/gx/GXTextureTypes.h>
+ 
+@@ -34,4 +38,6 @@ void GXInvalidateTexAll(void);
+ }
+ #endif
+ 
++#endif // MSCHARGED_NATIVE
++
+ #endif // RVL_SDK_GX_TEXTURE_FWD_H
+diff --git a/src/Game/Font/fontmanager.cpp b/src/Game/Font/fontmanager.cpp
+index 3c37847..76abe89 100644
+--- a/src/Game/Font/fontmanager.cpp
++++ b/src/Game/Font/fontmanager.cpp
+@@ -38,41 +38,41 @@ struct FontLoadState
+     struct PendingTexture
+     {
+         void* pBuffer;
+-        unsigned long uHashID;
++        FontWord uHashID;
+     } pendingTextures[16];
+-    unsigned long uNumTextures;
+-    unsigned long uNumTexturesLoaded;
++    FontWord uNumTextures;
++    FontWord uNumTexturesLoaded;
+ };
+ 
+ FontLoadState gFontLoadStates[16];
+ 
+-static inline void LoadFontTexture(FontLoadState* state, unsigned long uFileHashID)
++static inline void LoadFontTexture(FontLoadState* state, FontWord uFileHashID)
+ {
+     BundleFileDirectoryEntry entry;
+     if (state->pBundle->GetFileInfo(uFileHashID, &entry, true))
+     {
+         void* textureData = nlMalloc(entry.m_length, 0x20, true);
+-        state->pBundle->ReadFileAsync(uFileHashID, textureData, entry.m_length, FontManager::TextureLoadComplete, (unsigned long)state);
++        state->pBundle->ReadFileAsync(uFileHashID, textureData, entry.m_length, FontManager::TextureLoadComplete, (FontAsyncParam)state);
+         state->pendingTextures[state->uNumTextures].pBuffer = textureData;
+         state->pendingTextures[state->uNumTextures].uHashID = uFileHashID;
+         state->uNumTextures++;
+     }
+ }
+ 
+-void FontManager::BundleOpenComplete(void*, unsigned long, unsigned long uParam)
++void FontManager::BundleOpenComplete(void*, unsigned long, FontAsyncParam uParam)
+ {
+     FontLoadState* state = (FontLoadState*)uParam;
+-    unsigned long uFileHashID = nlStringHash(state->szFileName);
++    FontWord uFileHashID = nlStringHash(state->szFileName);
+     BundleFileDirectoryEntry entry;
+ 
+     if (state->pBundle->GetFileInfo(uFileHashID, &entry, true))
+     {
+         void* fileData = nlMalloc(entry.m_length, 0x20, true);
+-        state->pBundle->ReadFileAsync(uFileHashID, fileData, entry.m_length, FontDescriptionLoadComplete, (unsigned long)state);
++        state->pBundle->ReadFileAsync(uFileHashID, fileData, entry.m_length, FontDescriptionLoadComplete, (FontAsyncParam)state);
+     }
+ }
+ 
+-void FontManager::FontDescriptionLoadComplete(void* buffer, unsigned long, unsigned long uParam)
++void FontManager::FontDescriptionLoadComplete(void* buffer, unsigned long, FontAsyncParam uParam)
+ {
+     FontLoadState* state = (FontLoadState*)uParam;
+     char* fontData = (char*)buffer;
+@@ -81,11 +81,15 @@ void FontManager::FontDescriptionLoadComplete(void* buffer, unsigned long, unsig
+     nlFont* pNewFont = new (8, false) nlFont();
+     pNewFont->Load(state->szFileName, fontData, nlStringHash(state->szFontName));
+     FontManager::Instance()->m_fonts.AddEnd(pNewFont);
++#if defined(MSCHARGED_NATIVE)
++    nlFree(fontData);
++#else
+     delete[] fontData;
++#endif
+ 
+-    for (unsigned long i = 0; i < pNewFont->m_PageCount; i++)
++    for (FontWord i = 0; i < pNewFont->m_PageCount; i++)
+     {
+-        unsigned long uTextureHashID = pNewFont->m_TextureHandles[i];
++        FontWord uTextureHashID = pNewFont->m_TextureHandles[i];
+         state->pBundle->GetFileInfo(uTextureHashID, &entry, true);
+         LoadFontTexture(state, uTextureHashID);
+ 
+@@ -100,7 +104,7 @@ void FontManager::FontDescriptionLoadComplete(void* buffer, unsigned long, unsig
+     state->uNumTexturesLoaded = 0;
+ }
+ 
+-void FontManager::TextureLoadComplete(void* buffer, unsigned long uReadSize, unsigned long uParam)
++void FontManager::TextureLoadComplete(void* buffer, unsigned long uReadSize, FontAsyncParam uParam)
+ {
+     FontLoadState* state = (FontLoadState*)uParam;
+     char* textureData = (char*)buffer;
+@@ -117,7 +121,11 @@ void FontManager::TextureLoadComplete(void* buffer, unsigned long uReadSize, uns
+         }
+     }
+ 
++#if defined(MSCHARGED_NATIVE)
++    nlFree(textureData);
++#else
+     delete[] textureData;
++#endif
+ 
+     if (state->uNumTexturesLoaded == state->uNumTextures)
+     {
+@@ -225,7 +233,7 @@ bool FontManager::LoadFont(const char* szBundleFilename, const char* szFileName,
+     nlToLower(state->szFontName);
+     state->uNumTextures = 0;
+     state->uNumTexturesLoaded = 0;
+-    state->pBundle->OpenAsync(szBundleFilename, BundleOpenComplete, (unsigned long)state, false);
++    state->pBundle->OpenAsync(szBundleFilename, BundleOpenComplete, (FontAsyncParam)state, false);
+     return true;
+ }
+ 
+diff --git a/src/NL/glx/glxTexture.cpp b/src/NL/glx/glxTexture.cpp
+index a8197f0..03d7cb3 100644
+--- a/src/NL/glx/glxTexture.cpp
++++ b/src/NL/glx/glxTexture.cpp
+@@ -166,6 +166,9 @@ PlatTexture* glx_MakeTexture(GXTextureHeader* header,
+         pTex->m_PaletteData =
+             (u16*)glResourceAlloc(numEntries * 2, GLM_TextureData, allocator);
+         pTex->m_nPaletteEntries = numEntries;
++#if defined(MSCHARGED_NATIVE)
++        pTex->m_NativePaletteBytes = numEntries * 2;
++#endif
+         memcpy(pTex->m_PaletteData, textureData + textureSize,
+             header->numEntries * 2);
+     }
+@@ -190,7 +193,11 @@ bool glplatLoadTextureBundle(
+     unsigned long size;
+     data = nlLoadEntireFile(filename, &size, 32, AllocateStart, 0, 0, 0);
+     result = glEndLoadTextureBundle(data, size, allocator, 0);
++#if defined(MSCHARGED_NATIVE)
++    nlFree(data);
++#else
+     delete[] (unsigned char*)data;
++#endif
+     return result;
+ }
+ 
+@@ -303,6 +310,9 @@ void PlatTexture::CreateWithMemory(int width, int height,
+     m_MaxLevel = numLevels;
+     m_Format = format;
+     m_SwizzledData = (void*)textureData;
++#if defined(MSCHARGED_NATIVE)
++    m_NativeDataBytes = GCTextureSize(format, width, height, numLevels, -1);
++#endif
+     m_LinearData = 0;
+ }
+ 
+@@ -332,6 +342,10 @@ void PlatTexture::Create(int width, int height, eGXTextureFormat format,
+         m_SwizzledData = glResourceAlloc(textureSize, GLM_TextureData, allocator);
+     }
+ 
++#if defined(MSCHARGED_NATIVE)
++    m_NativeDataBytes = textureSize;
++#endif
++
+     if (linearData)
+     {
+         m_LinearData = nlMalloc(textureSize, 32, false);
+@@ -492,13 +506,21 @@ void glx_BindTexture(
+         wrapT = GX_REPEAT;
+     }
+ 
++#if defined(MSCHARGED_NATIVE)
++    alignas(void*) u32 textureObject[sizeof(GXTexObj) / sizeof(u32)];
++#else
+     unsigned long textureObject[8];
++#endif
+     memcpy(textureObject, pTex->m_TexObj, sizeof(textureObject));
+     GXInitTexObjWrapMode((GXTexObj*)textureObject, wrapS, wrapT);
+ 
+     if (pTex->m_nPaletteEntries != 0)
+     {
++#if defined(MSCHARGED_NATIVE)
++        alignas(void*) u32 tlutObject[sizeof(GXTlutObj) / sizeof(u32)];
++#else
+         unsigned long tlutObject[3];
++#endif
+         memcpy(tlutObject, pTex->m_TlutObj, sizeof(tlutObject));
+         GXInitTexObjTlut((GXTexObj*)textureObject, textureMap);
+         GXLoadTlut((GXTlutObj*)tlutObject, textureMap);

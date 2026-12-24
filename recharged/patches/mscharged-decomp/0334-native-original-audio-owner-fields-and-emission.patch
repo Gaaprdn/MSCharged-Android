@@ -1,0 +1,57 @@
+From: mscharged-port
+Subject: [PATCH] Preserve native original audio source providers
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+
+Upstream now owns the typed AudioResourceLoadOwner/AudioBankLoader selection
+boundary. Retain the remaining original source-provider compiler adaptations.
+Emit the original spatial destructor and sample pool delete provider for modern
+cross-TU linkage without changing either body. Console projection is unchanged.
+No effect factory, Backend/AX readiness, source state or voice is supplied.
+
+diff --git a/include/Game/Audio/Plat3dSoundSrc.h b/include/Game/Audio/Plat3dSoundSrc.h
+index e5ceafb..3f4c58a 100644
+--- a/include/Game/Audio/Plat3dSoundSrc.h
++++ b/include/Game/Audio/Plat3dSoundSrc.h
+@@ -11,7 +11,11 @@ extern float sSpeedOfSound;
+ class Plat3dSoundSrc : public XSoundOwner
+ {
+ public:
++#if defined(MSCHARGED_NATIVE)
++    virtual ~Plat3dSoundSrc();
++#else
+     virtual inline ~Plat3dSoundSrc();
++#endif
+     virtual void Update(PlatAudioListener* listener, float deltaTime);
+ 
+     /* 0x20 */ float m_Pan;
+diff --git a/src/Game/Audio/AudioSource.cpp b/src/Game/Audio/AudioSource.cpp
+index 330a453..a475a62 100644
+--- a/src/Game/Audio/AudioSource.cpp
++++ b/src/Game/Audio/AudioSource.cpp
+@@ -177,7 +177,11 @@ void AudioSampleSource::Initialize(AudioSourceInfo* info)
+     m_State = AUDIO_SOURCE_IDLE;
+ }
+ 
++#if defined(MSCHARGED_NATIVE)
++void AudioSampleSource::operator delete(void* pointer)
++#else
+ inline void AudioSampleSource::operator delete(void* pointer)
++#endif
+ {
+     gAudioSampleSourcePool.Free((AudioSampleSource*)pointer);
+ }
+diff --git a/src/Game/Audio/AudioSystem.cpp b/src/Game/Audio/AudioSystem.cpp
+index ad0ba4b..48106a2 100644
+--- a/src/Game/Audio/AudioSystem.cpp
++++ b/src/Game/Audio/AudioSystem.cpp
+@@ -252,6 +252,10 @@ void XSoundHandle::Update(float dt)
+ 
+ int XSoundHandle::IsCallbackEnabled() { return m_CallbackEnabled; }
+ 
++#if defined(MSCHARGED_NATIVE)
++Plat3dSoundSrc::~Plat3dSoundSrc()
++#else
+ inline Plat3dSoundSrc::~Plat3dSoundSrc()
++#endif
+ {
+ }

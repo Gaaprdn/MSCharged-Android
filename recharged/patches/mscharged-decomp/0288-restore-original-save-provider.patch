@@ -1,0 +1,88 @@
+Subject: Restore complete original Matching save provider
+
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+
+Retire historical0113 save-state extraction substitutions in the production
+Matching SaveLoad TU. Every source byte returns to its committed original.
+Retain original source initialization, decisions, callbacks, requests, icon
+assets and lifetime; no NAND, banner, TPL or save readiness is invented.
+
+diff --git a/src/Game/DB/SaveLoad.cpp b/src/Game/DB/SaveLoad.cpp
+index 4d892e5..7eb9e9d 100644
+--- a/src/Game/DB/SaveLoad.cpp
++++ b/src/Game/DB/SaveLoad.cpp
+@@ -5,7 +5,6 @@
+ #if defined(VERSION_R4QK01)
+ #include <revolution/nand_fwd.h>
+ #endif
+-#include "Game/DB/SaveStateSteps.h"
+ #include "Game/TweakRegistry.h"
+ 
+ #include "Game/GameSceneManager.h"
+@@ -41,7 +40,7 @@ static const char* BannerFileName = "banner.bin";
+ #if defined(VERSION_R4QK01)
+ static const char* TemporaryBannerFileName = "/tmp/banner.bin";
+ #endif
+-bool SaveEnabled = SaveStateInitiallyEnabled;
++bool SaveEnabled = true;
+ static bool RetryEnabled = true;
+ 
+ static TPLPalette* IconTPLs[4];
+@@ -200,7 +199,9 @@ void SaveLoad::CheckSaveSpace()
+ 
+ void SaveLoad::CancelSave()
+ {
+-    SaveStateCancel(ResetTask::s_resetPaused, SaveEnabled, InOperation);
++    ResetTask::s_resetPaused = false;
++    SaveEnabled = false;
++    InOperation = false;
+ }
+ 
+ void SaveLoad::ContinueWithoutSaving()
+@@ -470,7 +471,8 @@ void SaveLoad::StartSaveDirectoryCallback(long result)
+ {
+     if (result == 0)
+     {
+-        SaveStateDirectory(1, BannerOpenMode, InOperation);
++        BannerOpenMode = SAVELOAD_SAVE;
++        InOperation = true;
+         HandleNANDResult(nlFlashOpen(BannerFileName, 1, BannerLengthCallback));
+     }
+     else
+@@ -483,7 +485,8 @@ void SaveLoad::StartLoadDirectoryCallback(long result)
+ {
+     if (result == 0)
+     {
+-        SaveStateDirectory(0, BannerOpenMode, InOperation);
++        BannerOpenMode = SAVELOAD_LOAD;
++        InOperation = true;
+         HandleNANDResult(nlFlashOpen(BannerFileName, 1, BannerLengthCallback));
+     }
+     else
+@@ -547,7 +550,7 @@ void SaveLoad::StartSave(bool online)
+ 
+     OnlineMode = online;
+     SaveSceneManager = GameSceneManager::Instance() != 0 ? GameSceneManager::Instance() : g_pOverlayManager;
+-    if (SaveStateCanStart(SaveEnabled, nlFlashCallbackPending))
++    if (SaveEnabled && !nlFlashCallbackPending())
+     {
+         BannerFileExists = false;
+         HandleNANDResult(nlFlashChangeDirectory(0, StartSaveDirectoryCallback));
+@@ -565,7 +568,7 @@ void SaveLoad::StartLoad(bool online)
+     OnlineMode = online;
+     bool loaded = online ? OnlineSaveLoaded : NormalSaveLoaded;
+     SaveSceneManager = GameSceneManager::Instance() != 0 ? GameSceneManager::Instance() : g_pOverlayManager;
+-    if (SaveStateCanLoad(SaveEnabled, loaded, nlFlashCallbackPending))
++    if (SaveEnabled && !loaded && !nlFlashCallbackPending())
+     {
+         BannerFileExists = false;
+         RetryEnabled = true;
+@@ -939,7 +942,7 @@ void SaveLoad::FinishOperation(long)
+     HandleNANDResult(NANDMove(GetBannerWriteFileName(), homeDirectory));
+     ResetTask::s_resetPaused = false;
+ #endif
+-    SaveStateFinish(InOperation);
++    InOperation = false;
+ }
+ 
+ void SaveLoad::BannerCloseCallback(long result)

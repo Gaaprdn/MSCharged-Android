@@ -1,0 +1,206 @@
+Subject: Replays recorded with Defence priority play by it (issue #256)
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+
+Until 1.2.8 Recharged had a tweak, Defence priority ("Feder's fair ball
+contests", after Feder's Gecko code for the Wii release), that gave a ball
+two players can take in the same step to the defending team. It is gone:
+every match, offline and online, settles ball contests as the original game
+does. A replay plays its match again from the recorded inputs, so a recording
+of a match that was played with the tweak still needs it, step for step, or
+it goes out of sync at the first contest. This patch keeps it for those
+replays only (mscharged_tweak_replay_fair_ball_contests, the recording's
+tweaks: src/platform/match_replay.cpp); no match can turn it on.
+
+The original, which every match plays: cGame::Update updates the ten players
+one at a time in the order of m_pRandomPlayersArray, and when two of them can
+take the ball in the same step, the one updated first takes it
+(cPlayer::CanPickupBall sees the ball still loose).
+RandomizePlayerUpdateOrder sets that order at every kickoff
+(ResetCharacters) from the match's random seed, which both machines of an
+online match share, so they update the players in the same order.
+PostPhysicsAITask settles the other contests (one-timers, first-time shots
+and passes off a loose ball, pass receptions) in g_pCharacters order: the
+home fielders, the away fielders, then the goalies, so the home side wins
+them. That is why the player away drafts first (0084, 0112).
+
+A replay recorded with the tweak shuffles the order again every step and then
+moves the defending team's five players (their goal on the ball's side of the
+field) ahead of the other five, each team keeping its shuffled order; with
+the ball on the center line (x = 0) the order stays shuffled only. The
+shuffles are Fisher-Yates (slot i takes one of the slots from i on); the
+kickoff one draws as many numbers as the original, so the match's random
+sequence (gNetworkRandomSeed) is unchanged, and the per-step shuffles draw
+from their own seed, set at each kickoff from the match's seed without
+advancing it. PostPhysicsAITask follows the step's update order too
+(cGame::FairBallContestsOrder). None of this may change, or the recordings
+go out of sync.
+
+diff --git a/include/Game/Game.h b/include/Game/Game.h
+index 62c5df0..83aa064 100644
+--- a/include/Game/Game.h
++++ b/include/Game/Game.h
+@@ -98,6 +98,11 @@ public:
+     void SendSlowDownEnd();
+     void PreUpdate(float deltaTime);
+     void RandomizePlayerUpdateOrder();
++#if defined(MSCHARGED_TWEAKS)
++    // A replay recorded with Defence priority (tweak patch 0023): this step's
++    // update order, NULL in every other match or before the first kickoff.
++    cPlayer* const* FairBallContestsOrder() const;
++#endif
+     void ResetCharacters();
+     void SendPlayerVisibility();
+     void UpdateCachedGameData(float fDeltaT);
+diff --git a/src/Game/Game.cpp b/src/Game/Game.cpp
+index 1158b43..42994c1 100644
+--- a/src/Game/Game.cpp
++++ b/src/Game/Game.cpp
+@@ -48,6 +48,7 @@
+ #include "Game/Render/ShootToScoreArrow.h"
+ #include "Game/Render/NPCManager.h"
+ #include "Game/Render/PeachPhoto.h"
++#include "mscharged_tweaks.h"
+ #include "Game/Render/ElectricFence.h"
+ #include "Game/ReplayChoreo.h"
+ #include "Game/ReplayManager.h"
+@@ -1381,6 +1382,48 @@ void cGame::PreUpdate(float deltaTime)
+         g_pTeams[i]->PreUpdate(deltaTime);
+     }
+ }
++#if defined(MSCHARGED_TWEAKS)
++// Tweak patch 0023: no match plays with Defence priority any more, but a
++// replay recorded with it plays as its match did: every step updates the
++// defending team's players first, each team in an order shuffled without
++// bias. Nothing here may change, or those recordings go out of sync.
++static bool FairBallContests()
++{
++    return mscharged_tweak_replay_fair_ball_contests();
++}
++
++// The per-step shuffles draw from their own seed, set at each kickoff from the
++// match's seed without advancing it, so the match's other random events stay
++// those of the original.
++static unsigned int sUpdateOrderSeed;
++
++static void ReshuffleUpdateOrder(cPlayer** players)
++{
++    for (int i = 0; i < 9; i++)
++    {
++        int j = i + (int)nlRandom(10 - i, &sUpdateOrderSeed);
++        cPlayer* temp = players[i];
++        players[i] = players[j];
++        players[j] = temp;
++    }
++}
++
++cPlayer* const* cGame::FairBallContestsOrder() const
++{
++    if (!FairBallContests())
++    {
++        return NULL;
++    }
++    for (int i = 0; i < 10; i++)
++    {
++        if (m_pRandomPlayersArray[i] == NULL)
++        {
++            return NULL;
++        }
++    }
++    return m_pRandomPlayersArray;
++}
++#endif
+ void cGame::RandomizePlayerUpdateOrder()
+ {
+     int i;
+@@ -1394,6 +1437,24 @@ void cGame::RandomizePlayerUpdateOrder()
+     }
+ 
+     static FilteredRandomRange randgen;
++#if defined(MSCHARGED_TWEAKS)
++    // Fisher-Yates: slot i takes one of the slots not yet chosen. As many
++    // draws as the original (the last has a single choice but advances the
++    // seed), so the match's random sequence is unchanged. Then the seed of
++    // the per-step shuffles.
++    if (FairBallContests())
++    {
++        for (i = 0; i < 10; i++)
++        {
++            int j = i + randgen.genrand(10 - i);
++            cPlayer* temp = m_pRandomPlayersArray[i];
++            m_pRandomPlayersArray[i] = m_pRandomPlayersArray[j];
++            m_pRandomPlayersArray[j] = temp;
++        }
++        nlSetRandomSeed(GetNetworkRandomSeed() ^ 0x9E3779B9, &sUpdateOrderSeed);
++        return;
++    }
++#endif
+     for (i = 0; i < 10; i++)
+     {
+         int j = randgen.genrand(10);
+@@ -1496,6 +1557,38 @@ void cGame::Update(float fDeltaT)
+ 
+     mpAIContext->Update(true, fDeltaT);
+ 
++#if defined(MSCHARGED_TWEAKS)
++    // A replay recorded with Defence priority (tweak patch 0023): a new order
++    // every step, the defending team (its goal on the ball's side of the
++    // field) first. At kickoff the ball is on the center line and the order
++    // stays shuffled.
++    if (FairBallContests())
++    {
++        ReshuffleUpdateOrder(m_pRandomPlayersArray);
++        float ballX = g_pBall->GetPosition().x;
++        if (ballX != 0.0f)
++        {
++            cPlayer* defenders[5];
++            cPlayer* attackers[5];
++            int d = 0, a = 0;
++            for (int i = 0; i < 10; i++)
++            {
++                cPlayer* player = m_pRandomPlayersArray[i];
++                if (ballX * player->m_pTeam->m_pNet->m_fDirection > 0)
++                {
++                    defenders[d++] = player;
++                }
++                else
++                {
++                    attackers[a++] = player;
++                }
++            }
++            memcpy(m_pRandomPlayersArray, defenders, sizeof(defenders));
++            memcpy(m_pRandomPlayersArray + 5, attackers, sizeof(attackers));
++        }
++    }
++#endif
++
+     for (int i = 0; i < 10; i++)
+     {
+         g_pCurrentlyUpdatingCharacter = m_pRandomPlayersArray[i];
+diff --git a/src/Game/Task/FixedUpdateTask.cpp b/src/Game/Task/FixedUpdateTask.cpp
+index 060061c..6186436 100644
+--- a/src/Game/Task/FixedUpdateTask.cpp
++++ b/src/Game/Task/FixedUpdateTask.cpp
+@@ -419,6 +419,23 @@ static void PrePhysicsAITask(float fDeltaT)
+ static void PostPhysicsAITask(float fDeltaT)
+ {
+     int i;
++#if defined(MSCHARGED_TWEAKS)
++    // One-timers, first-time shots and passes off a loose ball, and pass
++    // receptions take the ball here, first come first served, in the
++    // characters' own order: the home fielders first. A replay recorded with
++    // Defence priority (tweak patch 0023) follows this step's update order
++    // instead, the defending team first.
++    cPlayer* const* order = g_pGame->FairBallContestsOrder();
++    if (order != NULL)
++    {
++        for (i = 0; i < 10; i++)
++        {
++            order[i]->EndPhysicsStep();
++        }
++        g_pBall->PostPhysicsUpdate(fDeltaT);
++        return;
++    }
++#endif
+     for (i = 0; i < 10; i++)
+     {
+         g_pCharacters[i]->EndPhysicsStep();

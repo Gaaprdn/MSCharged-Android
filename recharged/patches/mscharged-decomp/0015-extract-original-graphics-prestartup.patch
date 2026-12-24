@@ -1,0 +1,37 @@
+Subject: Build the unchanged original graphics pre-startup helper
+
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+
+The selected helper returns true and performs no graphics initialization.
+Extract it unchanged so the native startup can pass this genuine no-op without
+linking the later, unfinished glplatStartup console GX/VI implementation.
+The full original translation unit includes the same definition.
+
+diff --git a/src/NL/gl/glPlat.cpp b/src/NL/gl/glPlat.cpp
+index c000a7c..6ed77da 100644
+--- a/src/NL/gl/glPlat.cpp
++++ b/src/NL/gl/glPlat.cpp
+@@ -114,10 +114,7 @@ static void glx_InitGX()
+     GXFlush();
+ }
+ 
+-bool glplatPreStartup()
+-{
+-    return true;
+-}
++#include "glPlatPreStartup.cpp"
+ 
+ static bool InitializeMaterialProgram(unsigned long&, void*& program)
+ {
+diff --git a/src/NL/gl/glPlatPreStartup.cpp b/src/NL/gl/glPlatPreStartup.cpp
+new file mode 100644
+index 0000000..415a465
+--- /dev/null
++++ b/src/NL/gl/glPlatPreStartup.cpp
+@@ -0,0 +1,6 @@
++#include "NL/gl/glPlat.h"
++
++bool glplatPreStartup()
++{
++    return true;
++}

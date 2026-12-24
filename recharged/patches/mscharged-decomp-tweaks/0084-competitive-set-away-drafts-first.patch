@@ -1,0 +1,40 @@
+From: mscharged-port
+Subject: Competitive play: the player away drafts first in a set's game
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+
+The home side wins the ball contests settled after the physics step (0023),
+so a Recharged set's game gives the first pick to the player away, not to
+the player at home as 0081 did: the draft host names the machine of the
+player away (by the set's side, mscharged_competitive_set_side), and the game
+start swaps the sides back (0079), so the home side stays the set's turn.
+Outside a set's game nothing changes.
+
+diff --git a/src/Game/NetworkSession.cpp b/src/Game/NetworkSession.cpp
+index 0aae8de..0b018b9 100644
+--- a/src/Game/NetworkSession.cpp
++++ b/src/Game/NetworkSession.cpp
+@@ -413,10 +413,11 @@ static void ChooseDraftSimProfile(NetMessageDraft* message)
+     message->mSimProfile = (u8)mscharged_sim_resolve(natives, count, ranked ? 1 : 0);
+ }
+ 
+-// Recharged's tournaments (tweak patch 0081): the set's player at home in
+-// this game (0079) drafts first. The draft sorts its teams by the players'
+-// RANKED records, so the host, this machine `local`, names the machine
+-// whose team goes first, and every machine puts it there.
++// Recharged's tournaments (tweak patch 0081): the set's player away in this
++// game (0079) drafts first, as the home side wins ball contests (tweak patch
++// 0084). The draft sorts its teams by the players' RANKED records, so the
++// host, this machine `local`, names the machine whose team goes first, and
++// every machine puts it there; the game start then swaps the sides (0079).
+ static void ChooseDraftFirstMachine(NetMessageDraft* message, int local)
+ {
+     message->mFirstMachine = -1;
+@@ -424,7 +425,7 @@ static void ChooseDraftFirstMachine(NetMessageDraft* message, int local)
+         return;
+     const int wanted = mscharged_competitive_set_side();
+     if (wanted >= 0 && (local == 0 || local == 1))
+-        message->mFirstMachine = (s8)(wanted == 0 ? local : 1 - local);
++        message->mFirstMachine = (s8)(wanted == 1 ? local : 1 - local);
+ }
+ 
+ #endif

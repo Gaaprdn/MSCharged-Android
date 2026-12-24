@@ -1,0 +1,181 @@
+From: mscharged-port
+Subject: Admit the remaining original offline script services
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+Classification: temporary explicit original-source diagnostic admission; apply after 0642.
+
+The frontend sequence diagnostic still threw when a script called one of the
+offline services it had not admitted. Presentation services: 6 (string hash),
+14/43 (frontend presentation emission off/on), 20 (animation audio event).
+Async loading services: 17 (FE_GEN_SPLASH bank), 21/39/91/99 (stadium viewer
+loading), 49 (stack pop), 57, 60 (legal scene/movie init), 82/83/84 (FE resource
+pools and boot UI), 98, 109 (Diddy's banana) and 118. The disc's scripts alone
+decide which of them run; the original bodies run unchanged under
+MSCHARGED_DIAGNOSTIC_FRONTEND_OFFLINE_SCENES. Online tournament trophy services
+(0, 3, 13, 51) stay gated with the online scenes.
+
+diff --git a/src/Game/AsyncLoading.cpp b/src/Game/AsyncLoading.cpp
+index 858717d..07fb0bb 100644
+--- a/src/Game/AsyncLoading.cpp
++++ b/src/Game/AsyncLoading.cpp
+@@ -499,7 +499,7 @@ void AsyncLoadingManager::DoFunctionCall(unsigned int functionIndex)
+         break;
+     }
+ #endif
+-#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE) || (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_OFFLINE_SCENES))
+     case 17:
+         sPendingSoundBankLoads += gAudioEnabled ? 1 : 0;
+         sFrontEndBankLoadStartTick = nlGetTicker();
+@@ -529,7 +529,7 @@ void AsyncLoadingManager::DoFunctionCall(unsigned int functionIndex)
+         FinishLoadingStepOrUndo(this, FinishLoadStadium(false));
+         break;
+ #endif
+-#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE) || (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_OFFLINE_SCENES))
+     case 21:
+         SetLoadingComment("AsyncFinalizeGameWorldLoadingForStadiumViewer");
+         FinishLoadingStepOrUndo(this, FinishLoadStadium(true));
+@@ -584,8 +584,6 @@ void AsyncLoadingManager::DoFunctionCall(unsigned int functionIndex)
+         gpHBMManager->LoadResources();
+         break;
+ #endif
+-#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
+-#endif
+ #if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE) \
+     || (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_BOOT_TO_FE))
+     case 28:
+@@ -657,7 +655,7 @@ void AsyncLoadingManager::DoFunctionCall(unsigned int functionIndex)
+         StartAsyncGameWorldLoading(this);
+         break;
+ #endif
+-#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE) || (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_OFFLINE_SCENES))
+     case 39:
+         SetLoadingComment("AsyncStartGameWorldLoadingForStadiumViewer");
+         LoadStadium(GetStadiumName(GameInfoManager::Instance()->GetStadium()), true);
+@@ -731,7 +729,7 @@ void AsyncLoadingManager::DoFunctionCall(unsigned int functionIndex)
+     case 48:
+         break;
+ #endif
+-#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE) || (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_OFFLINE_SCENES))
+     case 49:
+         --m_SP;
+         break;
+@@ -767,7 +765,7 @@ void AsyncLoadingManager::DoFunctionCall(unsigned int functionIndex)
+         FinishLoadingStep(this);
+         break;
+ #endif
+-#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE) || (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_OFFLINE_SCENES))
+     case 57:
+         DestroyFrontEndFast(this);
+         break;
+@@ -780,7 +778,7 @@ void AsyncLoadingManager::DoFunctionCall(unsigned int functionIndex)
+         DestroyGameState(this);
+         break;
+ #endif
+-#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE) || (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_OFFLINE_SCENES))
+     case 60:
+         InitializeLegalScreenAndMovies(this);
+         break;
+@@ -907,12 +905,16 @@ void AsyncLoadingManager::DoFunctionCall(unsigned int functionIndex)
+         break;
+     }
+ #endif
+-#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE) || (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_OFFLINE_SCENES))
+     case 82:
+         DestroyFEResourcePool();
+         break;
++#endif
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE) || (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_OFFLINE_SCENES))
+     case 83:
+         break;
++#endif
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE) || (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_OFFLINE_SCENES))
+     case 84:
+         mLoadingState = ASYNC_RESOURCES_LOADING;
+         OnResourceReloadBegin(2);
+@@ -957,7 +959,7 @@ void AsyncLoadingManager::DoFunctionCall(unsigned int functionIndex)
+         FinalizeGameStateLoading(this);
+         break;
+ #endif
+-#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE) || (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_OFFLINE_SCENES))
+     case 91:
+         SetLoadingComment("InitializeGameStateFinalizeForStadimViewer");
+         BeginFrameTask::s_FramerateLocked = false;
+@@ -1007,10 +1009,12 @@ void AsyncLoadingManager::DoFunctionCall(unsigned int functionIndex)
+         FinishLoadingStep(this);
+         break;
+ #endif
+-#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE) || (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_OFFLINE_SCENES))
+     case 98:
+         InitializeStadiumViewer(this);
+         break;
++#endif
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE) || (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_OFFLINE_SCENES))
+     case 99:
+     {
+         SetLoadingComment("InitializeStadiumViewer2");
+@@ -1083,7 +1087,7 @@ void AsyncLoadingManager::DoFunctionCall(unsigned int functionIndex)
+         m_SP[-1] = gNPCManager->SelectNextNPCTemplate();
+         break;
+ #endif
+-#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE) || (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_OFFLINE_SCENES))
+     case 109:
+         gNPCManager->CreateDiddyBanana();
+         break;
+@@ -1114,7 +1118,7 @@ void AsyncLoadingManager::DoFunctionCall(unsigned int functionIndex)
+         gNPCManager->CreateYoshiEgg();
+         break;
+ #endif
+-#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE) || (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_OFFLINE_SCENES))
+     case 118:
+         fn_80111664();
+         break;
+diff --git a/src/Game/Render/FrontEndPresentation_interp.cpp b/src/Game/Render/FrontEndPresentation_interp.cpp
+index d7a4de8..62ff16f 100644
+--- a/src/Game/Render/FrontEndPresentation_interp.cpp
++++ b/src/Game/Render/FrontEndPresentation_interp.cpp
+@@ -72,7 +72,7 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+     }
+ 
+ #endif
+-#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE) || (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_OFFLINE_SCENES))
+     case 6:
+     {
+         unsigned int value = m_SP[-1];
+@@ -152,6 +152,8 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+         BeginLoadTournamentTrophy();
+         break;
+ 
++#endif
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE) || (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_OFFLINE_SCENES))
+     case 14:
+     {
+         const char* name = MSCHARGED_FE_VM_STRING(m_SP[-1]);
+@@ -224,7 +226,7 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+         break;
+ 
+ #endif
+-#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE) || (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_OFFLINE_SCENES))
+     case 20:
+     {
+         unsigned int event = m_SP[-1];
+@@ -478,7 +480,7 @@ void FrontEndPresentation::DoFunctionCall(unsigned int function)
+         break;
+ 
+ #endif
+-#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
++#if !defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE) || (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_FRONTEND_OFFLINE_SCENES))
+     case 43:
+     {
+         const char* name = MSCHARGED_FE_VM_STRING(m_SP[-1]);

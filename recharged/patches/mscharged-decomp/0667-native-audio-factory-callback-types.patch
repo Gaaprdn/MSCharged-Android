@@ -1,0 +1,50 @@
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+
+diff --git a/include/Game/Audio/AudioSystem.h b/include/Game/Audio/AudioSystem.h
+index 7444b8a..5b52821 100644
+--- a/include/Game/Audio/AudioSystem.h
++++ b/include/Game/Audio/AudioSystem.h
+@@ -8,6 +8,9 @@
+ #include "NL/nlDLListContainer.h"
+ #include "NL/CircularQueue.h"
+ #include "types.h"
++#if defined(MSCHARGED_NATIVE)
++#include "Game/Audio/XSoundHandle.h"
++#endif
+ 
+ class XSoundHandle;
+ class XSoundCueHandle;
+@@ -57,9 +60,15 @@ public:
+     /* 0x2E0 */ unsigned int m_OwnedSoundCount;
+ };
+ 
++#if defined(MSCHARGED_NATIVE)
++XSoundCueHandle* CreateAudioSoundHandle(AudioSystem* audio, int slotId,
++    XSoundOwner* owner, unsigned long cueId, int value1, int value2,
++    int value3, XSoundHitMarkerCallback callback, void* context);
++#else
+ XSoundCueHandle* CreateAudioSoundHandle(AudioSystem* audio, int slotId,
+     XSoundOwner* owner, unsigned long cueId, int value1, int value2,
+     int value3, int callback, int context);
++#endif
+ void UpdateAudioSystem(AudioSystem* audio, float dt);
+ void PrintAudioSystem(AudioSystem* audio);
+ void DumpAudioSystem(AudioSystem* audio, const char* path);
+diff --git a/src/Game/Audio/AudioSystem.cpp b/src/Game/Audio/AudioSystem.cpp
+index 48106a2..239de6b 100644
+--- a/src/Game/Audio/AudioSystem.cpp
++++ b/src/Game/Audio/AudioSystem.cpp
+@@ -62,8 +62,13 @@ void AudioSystem::Shutdown()
+     owners->FreeBlocks();
+ }
+ 
++#if defined(MSCHARGED_NATIVE)
++XSoundCueHandle* CreateAudioSoundHandle(AudioSystem* audio, int slotId, XSoundOwner* owner,
++    unsigned long cueId, int value1, int value2, int value3, XSoundHitMarkerCallback callback, void* context)
++#else
+ XSoundCueHandle* CreateAudioSoundHandle(AudioSystem* audio, int slotId, XSoundOwner* owner,
+     unsigned long cueId, int value1, int value2, int value3, int callback, int context)
++#endif
+ {
+     if (!audio->IsInitialized())
+         return 0;

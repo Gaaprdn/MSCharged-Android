@@ -1,0 +1,19 @@
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+Purpose: Admit only the original GetPresentation request at its existing main position under a default-off selected-source diagnostic. Normal/native-default/console logic is unchanged. Depends on genuine source network/registry initialization (0481); no function/script selection, ReplayChoreo, Fixed task, readiness or game-body change.
+
+diff --git a/src/Game/main.cpp b/src/Game/main.cpp
+index 3c7eb4c..ca18715 100644
+--- a/src/Game/main.cpp
++++ b/src/Game/main.cpp
+@@ -727,8 +727,10 @@ static void Initialize()
+ #endif
+ #if !defined(MSCHARGED_DIAGNOSTIC_MAIN_BOOTSTRAP)
+     ReplayChoreo::Instance();
++#endif
++#if !defined(MSCHARGED_DIAGNOSTIC_MAIN_BOOTSTRAP) || (defined(MSCHARGED_NATIVE) && defined(MSCHARGED_DIAGNOSTIC_MAIN_PRESENTATION_OWNER))
+     GetPresentation();
+-#endif // unrelated replay/presentation tasks remain omitted
++#endif // original presentation owner at its source position; replay remains separately held
+ #if !defined(MSCHARGED_DIAGNOSTIC_MAIN_BOOTSTRAP) || defined(MSCHARGED_DIAGNOSTIC_FRONTEND_SEQUENCE)
+     FrontEndPresentation::GetInstance();
+ #endif

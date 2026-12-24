@@ -1,0 +1,38 @@
+Subject: Express the read-only native localization filename literals
+Upstream-base: 8b9d92dd88b4c727cc6359ee4cd5ba128cced7b8
+
+Only the native table pointee becomes const. Keep table pointer mutability, all
+original names/indices and both original filename formatting uses unchanged.
+
+diff --git a/include/NL/nlLocalization.h b/include/NL/nlLocalization.h
+index 15ce3fb..e155e18 100644
+--- a/include/NL/nlLocalization.h
++++ b/include/NL/nlLocalization.h
+@@ -62,7 +62,11 @@ public:
+     unsigned short* m_FirstString;
+     nlLanguage m_CurrentLanguage;
+ 
++#if defined(MSCHARGED_NATIVE)
++    static const char* LanguageName[];
++#else
+     static char* LanguageName[];
++#endif
+     static const unsigned long LanguageId[];
+     static const char Thumbprint[5];
+ };
+diff --git a/src/NL/nlLocalization.cpp b/src/NL/nlLocalization.cpp
+index 1f830a4..3ecd462 100644
+--- a/src/NL/nlLocalization.cpp
++++ b/src/NL/nlLocalization.cpp
+@@ -42,7 +42,11 @@ const unsigned long nlLocalization::LanguageId[] = {
+     0x00012332,
+ };
+ 
++#if defined(MSCHARGED_NATIVE)
++const char* nlLocalization::LanguageName[] = {
++#else
+ char* nlLocalization::LanguageName[] = {
++#endif
+     "English",
+     "French",
+     "German",
