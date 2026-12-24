@@ -2618,7 +2618,7 @@ std::vector<std::string> PageCategories(PageId id, const PageModel& model)
     }
     case PageId::Settings:
         return {T("menus.settings.display"), T("menus.settings.sound"), T("menus.settings.controls"),
-                T("menus.settings.advanced")};
+                T("menus.settings.advanced"), "CREDITS"};
     case PageId::Leaderboard:
     {
         // RANKED's own (mariostrikers.gg's ladder, 1V1; else the game's two
@@ -2669,6 +2669,20 @@ void DrawPage(PageId id, int category, const std::string& key, const PageModel& 
         if (category == kSettingsSound) DrawSound(model, list, actions);
         else if (category == kSettingsControls) DrawControls(model, list, actions);
         else if (category == kSettingsAdvanced) DrawAdvanced(model, list, actions);
+        else if (category == kSettingsCredits)
+        {
+            list.Caption("CREDITS");
+            list.Row("PORT TEAM", "PrdnID");
+            list.Row("PORTED", "N Yoga P");
+            list.Row("RECOMPILER AND RUNTIME", "TGP482");
+            list.Row("LIBRARIES", "SDL, glslang, toml++, Dear ImGui");
+            list.Row("XBOX REFERENCES", "xemu, Cxbx-Reloaded");
+            list.Row("VERSION", "0.3.4");
+            list.Caption("CONTRIBUTORS");
+            list.Row("CODING ASSISTANT", "Claude");
+            list.Row("BUILD & RELEASE", "GitHub");
+            list.Row("GRAPHIC DESIGN", "Gemini");
+        }
         else DrawDisplay(model, list, actions);
         break;
     case PageId::Online: DrawOnline(model, state, list, actions); break;

@@ -33,7 +33,7 @@ cp "$MAIN" "$EU" "$TC/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" ap
 
 javac -source 11 -target 11 -classpath "$JAR" -d apk/classes $(find "$SDLJAVA" apk/java -name '*.java')
 "$BT/d8" --min-api 33 --lib "$JAR" --output apk/dex $(find apk/classes -name '*.class')
-"$BT/aapt2" link -o apk/base.apk --manifest apk/AndroidManifest.xml -I "$JAR"
+"$BT/aapt2" link -o apk/base.apk --manifest apk/AndroidManifest.xml -I "$JAR" -A android/assets
 (cd apk && zip -qj base.apk dex/*.dex && zip -qr base.apk lib)
 "$BT/zipalign" -f -p 4 apk/base.apk apk/aligned.apk
 

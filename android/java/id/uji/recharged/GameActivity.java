@@ -4,6 +4,7 @@ import android.system.Os;
 import android.view.ViewGroup;
 import java.io.File;
 public class GameActivity extends org.libsdl.app.SDLActivity {
+    private FpsOverlayView fpsOverlay;
     @Override protected void onCreate(Bundle state) {
         try {
             String dir = getFilesDir().getAbsolutePath();
@@ -21,6 +22,9 @@ public class GameActivity extends org.libsdl.app.SDLActivity {
         setSurfaceReady(true);
         addContentView(new TouchControlsOverlay(this), new ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        fpsOverlay = new FpsOverlayView(this);
+        addContentView(fpsOverlay, new ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
     private static void setSurfaceReady(boolean ready) {
         try { dev.encounter.aurora.AuroraSurface.nativeSetSurfaceReady(ready); }
@@ -29,13 +33,16 @@ public class GameActivity extends org.libsdl.app.SDLActivity {
     @Override protected void onResume() {
         super.onResume();
         setSurfaceReady(true);
+        if (fpsOverlay != null) fpsOverlay.start();
     }
     @Override protected void onPause() {
+        if (fpsOverlay != null) fpsOverlay.stop();
         setSurfaceReady(false);
         StrikersStorage.copyRechargedLog(this);
         super.onPause();
     }
     @Override protected void onDestroy() {
+        if (fpsOverlay != null) fpsOverlay.stop();
         StrikersStorage.copyRechargedLog(this);
         super.onDestroy();
     }

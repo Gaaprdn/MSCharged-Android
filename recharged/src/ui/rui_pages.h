@@ -70,6 +70,7 @@ enum SettingsCategory
     kSettingsSound = 1,
     kSettingsControls = 2,
     kSettingsAdvanced = 3,
+    kSettingsCredits = 4,
 };
 
 // The search setup's key (PageId::Setup).

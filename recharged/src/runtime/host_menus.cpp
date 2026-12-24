@@ -1417,14 +1417,13 @@ bool HostMenus::DrawTopPage(const Tv& tv, const ui::Fonts& fonts, const ui::Inpu
     std::optional<ui::Area> help;
     int category = -1;
     if (!categories.empty()) {
-        // The categories at the left (a click picks one), the lit item's
-        // help under them, the rows beside.
-        const ui::Area column{-iw + 24.0f, -iw + 24.0f + 330.0f, top, bottom};
+        // Horizontal white pill tab bar across the top (Street2-Android layout).
+        const ui::Area barArea{-iw + 28.0f, iw - 28.0f, top, top + 66.0f};
         float used = 0.0f;
-        category = ui::DrawCategories(tv.body, fonts, in, column, categories, page.category, sound, &used);
-        help = ui::Area{column.x0, column.x1, top + used + 8.0f, bottom};
-        rows.x0 = column.x1 + 36.0f;
-        rows.x1 = iw - 36.0f;
+        category = ui::DrawCategories(tv.body, fonts, in, barArea, categories, page.category, sound, &used);
+        rows.x0 = -iw + 28.0f;
+        rows.x1 = iw - 28.0f;
+        rows.top = top + used + 12.0f;
     }
     ui::PageActions actions;
     bool overItem = false;

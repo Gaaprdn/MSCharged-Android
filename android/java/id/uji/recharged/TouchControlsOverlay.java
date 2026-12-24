@@ -1,52 +1,57 @@
 package id.uji.recharged;
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
-import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.RectF;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
+import java.io.InputStream;
 import org.libsdl.app.SDLActivity;
 public final class TouchControlsOverlay extends View {
     private static final int STICK_W = KeyEvent.KEYCODE_W;
     private static final int STICK_A = KeyEvent.KEYCODE_A;
     private static final int STICK_S = KeyEvent.KEYCODE_S;
     private static final int STICK_D = KeyEvent.KEYCODE_D;
+    // Ukuran gambar acuan skin; posisi tombol di bawah diambil dari gambar itu.
+    private static final float REF_W = 1492f, REF_H = 672f;
+    private static final float STICK_X = 164f, STICK_Y = 490.5f, STICK_RADIUS = 103f, KNOB_HALF = 58.5f;
     private static final class Btn {
-        final String label;
+        final String icon;
         final int key;
-        final float fx, fy, fr;
-        final int color;
-        final boolean isToggle;
+        final float x, y, radius;
+        final boolean right, isToggle;
         float cx, cy, r;
         boolean down;
-        Btn(String label, int key, float fx, float fy, float fr, int color, boolean isToggle) {
-            this.label = label; this.key = key;
-            this.fx = fx; this.fy = fy; this.fr = fr;
-            this.color = color; this.isToggle = isToggle;
+        Bitmap bitmap;
+        Btn(String icon, int key, float x, float y, float radius, boolean right, boolean isToggle) {
+            this.icon = icon; this.key = key;
+            this.x = x; this.y = y; this.radius = radius;
+            this.right = right; this.isToggle = isToggle;
         }
     }
     private final Btn[] buttons = new Btn[] {
-        // Top controls (always visible for toggle)
-        new Btn("MENU",  KeyEvent.KEYCODE_F1,     0.06f, 0.10f, 0.065f, 0x99334155, false),
-        new Btn("PAD",   -1,                      0.86f, 0.10f, 0.060f, 0x99475569, true),
-        new Btn("PAUSE", KeyEvent.KEYCODE_Z,      0.94f, 0.10f, 0.065f, 0x99334155, false),
-        // Right action buttons (Wii Remote + Nunchuk defaults in Recharged)
-        new Btn("A",     KeyEvent.KEYCODE_ENTER,  0.84f, 0.78f, 0.105f, 0xAA16A34A, false),
-        new Btn("B",     KeyEvent.KEYCODE_ESCAPE, 0.92f, 0.60f, 0.105f, 0xAADC2626, false),
-        new Btn("C",     KeyEvent.KEYCODE_C,      0.76f, 0.60f, 0.080f, 0xAACA8A04, false),
-        new Btn("Z",     KeyEvent.KEYCODE_V,      0.84f, 0.42f, 0.080f, 0xAA2563EB, false),
-        new Btn("HIT",   KeyEvent.KEYCODE_E,      0.70f, 0.80f, 0.082f, 0xAAEA580C, false),
-        new Btn("SW",    KeyEvent.KEYCODE_Q,      0.93f, 0.86f, 0.068f, 0xAA7C3AED, false),
-        // Compact D-pad (deke / slide tackle)
-        new Btn("▲",     KeyEvent.KEYCODE_DPAD_UP,    0.26f, 0.64f, 0.055f, 0x88475569, false),
-        new Btn("▼",     KeyEvent.KEYCODE_DPAD_DOWN,  0.26f, 0.86f, 0.055f, 0x88475569, false),
-        new Btn("◀",     KeyEvent.KEYCODE_DPAD_LEFT,  0.21f, 0.75f, 0.055f, 0x88475569, false),
-        new Btn("▶",     KeyEvent.KEYCODE_DPAD_RIGHT, 0.31f, 0.75f, 0.055f, 0x88475569, false),
+        new Btn("menu",  KeyEvent.KEYCODE_F1,         89.5f,   67.5f,  45.5f, false, false),
+        new Btn("pad",   -1,                          1283f,   67f,    42f,   true,  true),
+        new Btn("pause", KeyEvent.KEYCODE_Z,          1402.5f, 67.5f,  45.5f, true,  false),
+        new Btn("a",     KeyEvent.KEYCODE_ENTER,      1253.5f, 524f,   72.5f, true,  false),
+        new Btn("b",     KeyEvent.KEYCODE_ESCAPE,     1372.5f, 403f,   72.5f, true,  false),
+        new Btn("c",     KeyEvent.KEYCODE_C,          1133.5f, 403.5f, 55.5f, true,  false),
+        new Btn("z",     KeyEvent.KEYCODE_V,          1253.5f, 282.5f, 55.5f, true,  false),
+        new Btn("hit",   KeyEvent.KEYCODE_E,          1044.5f, 537.5f, 56.5f, true,  false),
+        new Btn("sw",    KeyEvent.KEYCODE_Q,          1387.5f, 578f,   47.5f, true,  false),
+        new Btn("up",    KeyEvent.KEYCODE_DPAD_UP,    388f,    430f,   39f,   false, false),
+        new Btn("down",  KeyEvent.KEYCODE_DPAD_DOWN,  388f,    578f,   39f,   false, false),
+        new Btn("left",  KeyEvent.KEYCODE_DPAD_LEFT,  313.5f,  504f,   39f,   false, false),
+        new Btn("right", KeyEvent.KEYCODE_DPAD_RIGHT, 462.5f,  504f,   39f,   false, false),
     };
+    private Bitmap stickBase, stickKnob;
+    private float scale = 1f;
+    private final RectF dst = new RectF();
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint image = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private boolean controlsVisible = true;
     private float stickCx, stickCy, stickR, stickX, stickY;
     private int stickPointerId = -1;
@@ -59,46 +64,60 @@ public final class TouchControlsOverlay extends View {
     private final int[] btnPointer = new int[buttons.length];
     public TouchControlsOverlay(Context ctx) {
         super(ctx);
-        stroke.setStyle(Paint.Style.STROKE);
-        stroke.setColor(0xAAFFFFFF);
-        text.setColor(Color.WHITE);
-        text.setTextAlign(Paint.Align.CENTER);
-        text.setFakeBoldText(true);
+        for (Btn b : buttons) b.bitmap = load(ctx, b.icon);
+        stickBase = load(ctx, "stick_base");
+        stickKnob = load(ctx, "stick_knob");
         for (int i = 0; i < btnPointer.length; i++) btnPointer[i] = -1;
+    }
+    private static Bitmap load(Context ctx, String name) {
+        try (InputStream in = ctx.getAssets().open("touch/" + name + ".png")) {
+            return BitmapFactory.decodeStream(in);
+        } catch (Exception e) {
+            android.util.Log.e("Recharged", "skin " + name, e);
+            return null;
+        }
     }
     @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
-        stickCx = w * 0.11f;
-        stickCy = h * 0.73f;
-        stickR = h * 0.15f;
+        // Kelompok kiri menempel ke tepi kiri, kelompok kanan ke tepi kanan.
+        scale = Math.min(h / REF_H, w / 1200f);
+        stickCx = STICK_X * scale;
+        stickCy = h - (REF_H - STICK_Y) * scale;
+        stickR = STICK_RADIUS * scale;
         stickX = stickCx;
         stickY = stickCy;
-        stroke.setStrokeWidth(Math.max(2f, h * 0.004f));
         for (Btn b : buttons) {
-            b.cx = w * b.fx;
-            b.cy = h * b.fy;
-            b.r = h * b.fr;
+            b.cx = b.right ? w - (REF_W - b.x) * scale : b.x * scale;
+            // Tombol baris atas menempel ke atas, sisanya ke bawah.
+            b.cy = b.y < 100f ? b.y * scale : h - (REF_H - b.y) * scale;
+            b.r = b.radius * scale;
         }
     }
+    private void drawSkin(Canvas canvas, Bitmap bitmap, float cx, float cy, float half) {
+        if (bitmap == null) return;
+        dst.set(cx - half, cy - half, cx + half, cy + half);
+        canvas.drawBitmap(bitmap, null, dst, image);
+    }
     @Override protected void onDraw(Canvas canvas) {
-        for (int i = 0; i < buttons.length; i++) {
-            Btn b = buttons[i];
+        for (Btn b : buttons) {
             if (!controlsVisible && !b.isToggle) continue;
-            fill.setColor(b.down ? 0xDDFFFFFF : b.color);
+            // Alas tipis supaya garis putih tetap terlihat di lapangan yang terang.
+            fill.setColor(b.down ? 0x88FFFFFF : 0x26000000);
             canvas.drawCircle(b.cx, b.cy, b.r, fill);
-            canvas.drawCircle(b.cx, b.cy, b.r, stroke);
-            text.setColor(b.down ? Color.BLACK : Color.WHITE);
-            text.setTextSize(b.r * (b.label.length() > 2 ? 0.56f : 0.78f));
-            Paint.FontMetrics fm = text.getFontMetrics();
-            float ty = b.cy - (fm.ascent + fm.descent) * 0.5f;
-            canvas.drawText(b.label, b.cx, ty, text);
+            // Gambar dipotong dengan jarak 2 piksel di luar lingkaran.
+            float half = b.bitmap == null ? b.r : b.bitmap.getWidth() * 0.5f * scale;
+            drawSkin(canvas, b.bitmap, b.cx, b.cy, half);
         }
         if (controlsVisible) {
-            fill.setColor(0x55334155);
+            fill.setColor(0x26000000);
             canvas.drawCircle(stickCx, stickCy, stickR, fill);
-            canvas.drawCircle(stickCx, stickCy, stickR, stroke);
-            fill.setColor(stickPointerId >= 0 ? 0xCCFFFFFF : 0xAAFFFFFF);
-            canvas.drawCircle(stickX, stickY, stickR * 0.40f, fill);
+            float baseHalf = stickBase == null ? stickR : stickBase.getWidth() * 0.5f * scale;
+            drawSkin(canvas, stickBase, stickCx, stickCy, baseHalf);
+            if (stickPointerId >= 0) {
+                fill.setColor(0x66FFFFFF);
+                canvas.drawCircle(stickX, stickY, KNOB_HALF * scale * 0.85f, fill);
+            }
+            drawSkin(canvas, stickKnob, stickX, stickY, KNOB_HALF * scale);
         }
     }
     private static void sendKey(int keyCode, boolean down) {
@@ -161,10 +180,17 @@ public final class TouchControlsOverlay extends View {
         if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
             int pid = e.getPointerId(idx);
             float x = e.getX(idx), y = e.getY(idx);
+            // Jika area sentuh bertumpuk, pilih tombol yang paling dekat.
+            int hit = -1;
+            double best = 1.25;
             for (int i = 0; i < buttons.length; i++) {
-                Btn b = buttons[i];
-                if (!controlsVisible && !b.isToggle) continue;
-                if (Math.hypot(x - b.cx, y - b.cy) <= b.r * 1.25f) {
+                if (!controlsVisible && !buttons[i].isToggle) continue;
+                double d = Math.hypot(x - buttons[i].cx, y - buttons[i].cy) / buttons[i].r;
+                if (d <= best) { best = d; hit = i; }
+            }
+            if (hit >= 0) {
+                    int i = hit;
+                    Btn b = buttons[i];
                     if (b.isToggle) {
                         controlsVisible = !controlsVisible;
                         if (!controlsVisible) releaseAll();
@@ -175,7 +201,6 @@ public final class TouchControlsOverlay extends View {
                     if (!b.down) { b.down = true; sendKey(b.key, true); }
                     invalidate();
                     return true;
-                }
             }
             if (controlsVisible && stickPointerId == -1 && Math.hypot(x - stickCx, y - stickCy) <= stickR * 1.45f) {
                 stickPointerId = pid;

@@ -205,25 +205,17 @@ void DrawTv(const Painter& p, const Painter& c, const TvLook& look)
 {
     const float fw = look.half_width, iw = fw - kBezel;
     const float screenBottom = look.screen_bottom, frameBottom = look.frame_bottom;
-    // The frame: dark metal with rounded, bevelled edges and a soft shadow.
+    // Street2-Android rounded dark slate settings panel.
     for (int n = 4; n >= 1; --n)
     {
         const float spread = float(n) * 6.0f;
-        p.Rect(-fw - spread, kFrameTop - spread + 12.0f, fw + spread, frameBottom + spread + 12.0f,
-               p.Col(0, 0, 0, 34), kFrameRound + spread);
+        p.Rect(-fw - spread, kFrameTop - spread + 10.0f, fw + spread, frameBottom + spread + 10.0f,
+               p.Col(0, 0, 0, 32), 34.0f + spread);
     }
-    p.Rect(-fw - 2, kFrameTop - 2, fw + 2, frameBottom + 2, p.Col(12, 12, 14), kFrameRound + 2);
-    p.Rect(-fw, kFrameTop, fw, frameBottom, p.Col(56, 56, 59), kFrameRound);
-    p.Frame(-fw + 1, kFrameTop + 1, fw - 1, frameBottom - 1, p.Col(112, 112, 116, 150), kFrameRound, 2.0f);
-    // The bezel's dark recess around the screen.
-    p.Rect(-iw - 4, kScreenTop - 4, iw + 4, screenBottom + 4, p.Col(14, 16, 18), kScreenRound + 4);
-
-    // The screen, an old TV: deep teal to light cyan, darker towards its
-    // corners, a fine flicker of noise, scanlines and the game's dark
-    // interference bar sweeping down it.
-    p.Gradient(-iw, kScreenTop, iw, screenBottom, p.Col(26, 50, 58), p.Col(108, 168, 184));
-    p.Gradient(-iw, screenBottom - 80, iw, screenBottom, p.Col(140, 210, 228, 0), p.Col(150, 222, 238, 70));
-    if (look.noise)
+    p.Rect(-fw, kFrameTop, fw, frameBottom, p.Col(38, 38, 44, 242), 34.0f);
+    p.Frame(-fw + 1, kFrameTop + 1, fw - 1, frameBottom - 1, p.Col(88, 88, 96, 150), 34.0f, 2.0f);
+    p.Rect(-iw, kScreenTop, iw, screenBottom, p.Col(38, 38, 44, 250), 26.0f);
+    if (false && look.noise)
     {
         // A new grain about 15 times a second: the picture in tiles of about
         // a texel per 1.4 screen pixels across the screen, each frame from
@@ -356,7 +348,7 @@ namespace
 {
 // The game's pages' colours: their values' orange, their bars' green
 // (OptionsAudioMenuV2::UpdateVolumeBars), their arrows' gold.
-constexpr int kOrangeR = 255, kOrangeG = 186, kOrangeB = 24;
+constexpr int kOrangeR = 227, kOrangeG = 59, kOrangeB = 74;
 constexpr int kBarR = 0xA9, kBarG = 0xD0, kBarB = 0x46;
 // The lists' items: a plate's and a row's height, a caption's, the gap; an
 // arrow button's and a choice's size.
@@ -447,10 +439,10 @@ void ArrowSquare(const Painter& p, float x0, float y0, float size, int dir, bool
 // chosen, its edge lit.
 void Bar(const Painter& p, float x0, float y0, float x1, float y1, bool chosen, bool lit)
 {
-    p.Gradient(x0, y0, x1, y1, chosen ? p.Col(42, 56, 62, 240) : p.Col(18, 24, 28, 215),
-               chosen ? p.Col(22, 32, 38, 240) : p.Col(6, 9, 11, 215));
-    p.Rect(x0, y0, x1, y0 + 2, p.Col(255, 255, 255, chosen ? 40 : 18));
-    if (lit) p.Frame(x0 - 3, y0 - 3, x1 + 3, y1 + 3, p.Col(130, 226, 255, 210), 6.0f, 2.5f);
+    if (chosen || lit)
+        p.Rect(x0, y0, x1, y1, chosen ? p.Col(64, 42, 48, 220) : p.Col(56, 56, 66, 200), 8.0f);
+    p.Rect(x0, y1 - 1.5f, x1, y1, p.Col(78, 78, 88, 175));
+    if (lit) p.Frame(x0 - 1, y0 - 1, x1 + 1, y1 + 1, p.Col(227, 59, 74, 210), 8.0f, 2.0f);
 }
 
 // A plate centred on (cx, mid), `half` to each side.
@@ -492,28 +484,49 @@ int DrawFooter(const Painter& p, const Fonts& fonts, float half_width, const Foo
 {
     const ImVec2 at = p.ToDesign(pointer);
     int under = -1;
-    if (right_x0) *right_x0 = half_width - 40.0f;
-    for (int n = 0; n < count; ++n)
+    if (right_x0) *right_x0 = half_width - 36.0f;
+
+    // Street2-Android footer credit on the left: "Port by PrdnID" + dark-red v0.3.4 chip.
+    const float creditSize = kSmallSize * 1.15f;
+    const float cx = -half_width + 36.0f;
+    const char* prefix = "Port by ";
+    const char* team = "PrdnID";
+    const char* ver = "v0.3.4";
+    p.Text(fonts.small, creditSize, cx, kFooterY, prefix, p.Col(150, 152, 162), 0.0f);
+    const float prefixW = p.TextWidth(fonts.small, creditSize, prefix);
+    p.Text(fonts.row, creditSize, cx + prefixW, kFooterY, team, p.Col(244, 244, 246), 0.0f);
+    const float teamW = p.TextWidth(fonts.row, creditSize, team);
+    const float chipX0 = cx + prefixW + teamW + 18.0f;
+    const float chipW = std::max(88.0f, p.TextWidth(fonts.small, creditSize * 0.9f, ver) + 28.0f);
+    p.Rect(chipX0, kFooterY - 19.0f, chipX0 + chipW, kFooterY + 19.0f, p.Col(82, 36, 44), 19.0f);
+    p.Text(fonts.small, creditSize * 0.9f, chipX0 + chipW * 0.5f, kFooterY, ver, p.Col(236, 100, 112), 0.5f);
+
+    // Street2-Android pill buttons on the right (outlined + crimson filled).
+    float cursorRight = half_width - 36.0f;
+    for (int n = count - 1; n >= 0; --n)
     {
-        // The game's BACK: a white arrow and the word, big; the way on alike
-        // at the right, its arrow after the word.
         const FooterButton& button = buttons[n];
-        const float size = kPlateSize * 0.86f;
-        const float text = p.TextWidth(fonts.plate, size, button.label);
-        const float width = 38.0f + text;
-        const float x0 = button.right ? half_width - 40.0f - width : -half_width + 40.0f;
-        if (button.right && right_x0) *right_x0 = x0;
-        const bool over = pointer_shown && Inside(at, x0 - 16, kFooterY - 44, x0 + width + 16, kFooterY + 44);
+        const float size = kSmallSize * 1.05f;
+        const float textW = p.TextWidth(fonts.row, size, button.label);
+        const float pillW = std::max(150.0f, textW + 52.0f);
+        const float x1 = cursorRight;
+        const float x0 = x1 - pillW;
+        cursorRight = x0 - 16.0f;
+        if (right_x0) *right_x0 = x0;
+        const bool over = pointer_shown && Inside(at, x0, kFooterY - 24.0f, x1, kFooterY + 24.0f);
         if (over) under = n;
-        const ImU32 fill = over ? p.Col(255, 214, 80) : p.Col(250, 250, 250);
-        const float ax = button.right ? x0 + width : x0;              // the arrow's point
-        const float dir = button.right ? 1.0f : -1.0f;                // where it points
-        const float base = ax - dir * 22.0f;
-        p.draw->AddTriangleFilled(p.At(base, kFooterY - 15), p.At(base, kFooterY + 15), p.At(ax, kFooterY),
-                                  p.Col(0, 0, 0, 160));
-        p.draw->AddTriangleFilled(p.At(base + dir, kFooterY - 14), p.At(base + dir, kFooterY + 14),
-                                  p.At(ax - dir, kFooterY), fill);
-        p.Text(fonts.plate, size, button.right ? x0 : x0 + 38.0f, kFooterY, button.label, fill, 0.0f);
+        if (button.right)
+        {
+            p.Rect(x0, kFooterY - 21.0f, x1, kFooterY + 21.0f,
+                   over ? p.Col(200, 44, 60) : p.Col(227, 59, 74), 21.0f);
+        }
+        else
+        {
+            if (over) p.Rect(x0, kFooterY - 21.0f, x1, kFooterY + 21.0f, p.Col(64, 64, 72, 190), 21.0f);
+            p.Frame(x0, kFooterY - 21.0f, x1, kFooterY + 21.0f,
+                    over ? p.Col(190, 190, 198) : p.Col(120, 120, 128), 21.0f, 2.0f);
+        }
+        p.Text(fonts.row, size, (x0 + x1) * 0.5f, kFooterY, button.label, p.Col(255, 255, 255), 0.5f);
     }
     return under;
 }
@@ -569,37 +582,49 @@ int DrawCategories(const Painter& c, const Fonts& fonts, const Input& in, Area a
                    const std::vector<std::string>& names, int selected, const std::function<void(Sound)>& sound,
                    float* height)
 {
-    // As the rows' bars: the one shown lighter, with a gold edge, its name in
-    // orange and an arrow towards its rows.
+    // Street2-Android horizontal white pill tab bar with crimson red (#E33B4A) active pill.
     static int lastHover = -1;
     const ImVec2 at = c.ToDesign(in.pointer);
-    float y = area.top;
+    const float barTop = area.top;
+    const float barBottom = area.top + 56.0f;
+    const float barH = barBottom - barTop;
+    const float radius = barH * 0.5f;
+    const float mid = (barTop + barBottom) * 0.5f;
+    const float pad = 4.0f;
+    c.Rect(area.x0, barTop, area.x1, barBottom, c.Col(252, 252, 254), radius);
+
     int clicked = -1, hover = -1;
-    for (std::size_t n = 0; n < names.size(); ++n)
+    const std::size_t count = names.size();
+    if (count > 0)
     {
-        const float top = y, bottom = y + kRowHeight, mid = (top + bottom) * 0.5f;
-        const bool chosen = int(n) == selected;
-        const bool over = in.pointer_shown && Inside(at, area.x0, top, area.x1, bottom);
-        if (over) hover = int(n);
-        Bar(c, area.x0, top, area.x1, bottom, chosen, over);
-        if (chosen)
+        const float innerW = (area.x1 - area.x0) - pad * 2.0f;
+        const float tabW = innerW / float(count);
+        for (std::size_t n = 0; n < count; ++n)
         {
-            c.Rect(area.x0, top, area.x0 + 7, bottom, c.Col(255, 200, 60), 2.0f);
-            const float ax = area.x1 - 26.0f;
-            c.draw->AddTriangleFilled(c.At(ax - 8, mid - 11), c.At(ax - 8, mid + 11), c.At(ax + 6, mid), Orange(c));
+            const float tx0 = area.x0 + pad + float(n) * tabW;
+            const float tx1 = tx0 + tabW;
+            const bool chosen = int(n) == selected;
+            const bool over = in.pointer_shown && Inside(at, tx0, barTop, tx1, barBottom);
+            if (over) hover = int(n);
+            if (chosen)
+            {
+                c.Rect(tx0, barTop + pad, tx1, barBottom - pad, c.Col(227, 59, 74), (barH - pad * 2.0f) * 0.5f);
+            }
+            else if (over)
+            {
+                c.Rect(tx0, barTop + pad, tx1, barBottom - pad, c.Col(232, 232, 238), (barH - pad * 2.0f) * 0.5f);
+            }
+            const float room = tabW - 18.0f;
+            const float full = kRowSize * 0.78f;
+            const float wide = c.TextWidth(fonts.row, full, names[n].c_str());
+            const float size = wide > room ? full * std::max(0.62f, room / wide) : full;
+            const std::string name = FitWidth(c, fonts.row, size, names[n].c_str(), room);
+            c.Text(fonts.row, size, (tx0 + tx1) * 0.5f, mid, name.c_str(),
+                   chosen ? c.Col(255, 255, 255) : c.Col(24, 24, 30), 0.5f);
+            if (over && in.click && !chosen) clicked = int(n);
         }
-        // A long name (a Ranked Rush's) smaller, down to 70%, before the
-        // arrow; still too long, cut ("...").
-        const float room = area.x1 - 48.0f - (area.x0 + 28.0f), full = kRowSize * 0.92f;
-        const float wide = c.TextWidth(fonts.row, full, names[n].c_str());
-        const float size = wide > room ? full * std::max(0.7f, room / wide) : full;
-        const std::string name = FitWidth(c, fonts.row, size, names[n].c_str(), room);
-        c.Text(fonts.row, size, area.x0 + 28.0f, mid, name.c_str(),
-               chosen ? Orange(c) : over ? c.Col(255, 255, 255) : c.Col(228, 232, 234), 0.0f);
-        if (over && in.click && !chosen) clicked = int(n);
-        y = bottom + kGap;
     }
-    if (height) *height = y - area.top;
+    if (height) *height = barBottom - area.top;
     HoverSound(lastHover, hover, sound);
     if (clicked >= 0 && sound) sound(Sound::Switch);
     return clicked;
