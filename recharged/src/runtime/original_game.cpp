@@ -2326,6 +2326,14 @@ const bool setWindowSize=true;
             windowMemory.emplace(host.window,launch.config.path);
         // The 3D resolution the hotkeys step from, for this run.
         std::string renderResolution=launch.settings.resolution;
+#if defined(__ANDROID__)
+        // Dynamic resolution (DRS): the size drawn now, and the frame-time history.
+        std::string activeRenderResolution=renderResolution;
+        bool drsSteppedDown=false;
+        int drsHeavyFrames=0,drsSmoothFrames=0;
+        unsigned drsLastFrame=0;
+        std::chrono::steady_clock::time_point drsLastTime{},drsCooldownUntil{};
+#endif
         // Once a second after a game frame, the network numbers: the overlay's
         // LAT in network sessions and DLY and RB in network matches with
         // rollback; and in those matches at most 60 FPS (kRollbackFrameRate).
