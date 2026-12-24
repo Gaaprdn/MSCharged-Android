@@ -970,8 +970,14 @@ void HostMenus::Service(const ChargedMenuSnapshot* menu, Clock::time_point now)
     }
     if (leaving_ && now - leavingAt_ > std::chrono::milliseconds(250)) shown_ = leaving_ = false;
     // (Not over a network match: it plays on behind.)
+#if defined(__ANDROID__)
+    // Mobile tile-based GPUs (e.g. Mali-G710) pay heavy bandwidth cost for the
+    // 3-pass full-screen Gaussian blur behind menus; use a stronger dim instead.
+    const bool wantBlur = false;
+#else
     const bool wantBlur = shown_ && !leaving_ && !menu_.network_match
         && (PauseUnder() || RechargedOpen());
+#endif
     if (wantBlur != blurred_) {
         aurora_set_video_output_blur(wantBlur);
         blurred_ = wantBlur;
@@ -1647,11 +1653,19 @@ void HostMenus::Draw(float width, float height, const ui::Fonts& fonts)
     // The picture behind darkens: over the blurred match as the game's own
     // pause dims it, over the front end's menus a little, over a network
     // match (playing on) less.
+#if defined(__ANDROID__)
+    const int shade = menu_.network_match ? 55 : PauseUnder() || RechargedOpen() ? 165 : 100;
+#else
     const int shade = menu_.network_match ? 40 : PauseUnder() || RechargedOpen() ? 110 : 60;
+#endif
     ImGui::GetBackgroundDrawList()->AddRectFilled({0, 0}, {width, height},
                                                   IM_COL32(4, 6, 10, int(float(shade) * frame.dim)));
     const Tv tv = LayOut(frame, now);
+#if defined(__ANDROID__)
+    ui::DrawTv(tv.set, tv.screen, {tv.half, frame.elapsed, ImTextureID(0), tv.screenBottom, frameBottom_});
+#else
     ui::DrawTv(tv.set, tv.screen, {tv.half, frame.elapsed, ImTextureID(NoiseTexture()), tv.screenBottom, frameBottom_});
+#endif
     DrawHeader(frame, tv);
 
     // The pages' model, once a frame while they show; the title: the page's,

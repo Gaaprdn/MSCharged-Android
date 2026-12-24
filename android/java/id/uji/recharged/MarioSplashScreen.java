@@ -448,7 +448,10 @@ final class MarioSplashScreen {
 
     private Bitmap art(String asset) {
         try (InputStream in = activity.getAssets().open(asset)) {
-            return BitmapFactory.decodeStream(in);
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inPreferredConfig = Bitmap.Config.RGB_565;
+            opts.inScaled = false;
+            return BitmapFactory.decodeStream(in, null, opts);
         } catch (Exception | OutOfMemoryError e) {
             return null;
         }

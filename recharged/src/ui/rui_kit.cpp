@@ -101,18 +101,25 @@ namespace
 // the text in black in 8 directions (16 for a wide one), then in `fill`.
 void Outlined(const Painter& p, ImFont* font, float pixels, ImVec2 at, ImU32 fill, const char* text, float wrap = 0.0f)
 {
+    const float width = std::max(1.0f, pixels * p.outline);
+    const ImU32 black = IM_COL32(0, 0, 0, fill >> IM_COL32_A_SHIFT);
+#if defined(__ANDROID__)
+    // 8-16 radial outline copies per string generate massive overdraw on mobile
+    // high-DPI screens (e.g. 2400x1080). Use a single crisp drop shadow instead.
+    const float shift = std::min(width, 2.0f);
+    p.draw->AddText(font, pixels, {at.x + shift, at.y + shift}, black, text, nullptr, wrap);
+#else
     constexpr float kCorner = 0.85f; // along both axes: between a round corner's 0.71 and a square one's 1
     constexpr ImVec2 kDirections[16] = {
         {1, 0}, {-1, 0}, {0, 1}, {0, -1},
         {kCorner, kCorner}, {-kCorner, kCorner}, {kCorner, -kCorner}, {-kCorner, -kCorner},
         {0.96f, 0.42f}, {0.96f, -0.42f}, {-0.96f, 0.42f}, {-0.96f, -0.42f},
         {0.42f, 0.96f}, {0.42f, -0.96f}, {-0.42f, 0.96f}, {-0.42f, -0.96f}};
-    const float width = std::max(1.0f, pixels * p.outline);
-    const ImU32 black = IM_COL32(0, 0, 0, fill >> IM_COL32_A_SHIFT);
     const int count = width > 2.5f ? 16 : 8;
     for (int n = 0; n < count; ++n)
         p.draw->AddText(font, pixels, {at.x + kDirections[n].x * width, at.y + kDirections[n].y * width}, black, text,
                       nullptr, wrap);
+#endif
     p.draw->AddText(font, pixels, at, fill, text, nullptr, wrap);
 }
 } // namespace
@@ -205,12 +212,17 @@ void DrawTv(const Painter& p, const Painter& c, const TvLook& look)
     const float fw = look.half_width, iw = fw - kBezel;
     const float screenBottom = look.screen_bottom, frameBottom = look.frame_bottom;
     // Street2-Android rounded dark slate settings panel.
+#if defined(__ANDROID__)
+    p.Rect(-fw - 8.0f, kFrameTop - 6.0f + 10.0f, fw + 8.0f, frameBottom + 8.0f + 10.0f,
+           p.Col(0, 0, 0, 88), 42.0f);
+#else
     for (int n = 4; n >= 1; --n)
     {
         const float spread = float(n) * 6.0f;
         p.Rect(-fw - spread, kFrameTop - spread + 10.0f, fw + spread, frameBottom + spread + 10.0f,
                p.Col(0, 0, 0, 32), 34.0f + spread);
     }
+#endif
     p.Rect(-fw, kFrameTop, fw, frameBottom, p.Col(38, 38, 44, 242), 34.0f);
     p.Frame(-fw + 1, kFrameTop + 1, fw - 1, frameBottom - 1, p.Col(88, 88, 96, 150), 34.0f, 2.0f);
     p.Rect(-iw, kScreenTop, iw, screenBottom, p.Col(38, 38, 44, 250), 26.0f);
@@ -249,6 +261,7 @@ void DrawTv(const Painter& p, const Painter& c, const TvLook& look)
     p.draw->AddRectFilledMultiColor(p.At(iw - edge, kScreenTop), p.At(iw, screenBottom), clear, shade, shade, clear);
     p.Gradient(-iw, kScreenTop, iw, kScreenTop + edge, shade, clear);
     p.Gradient(-iw, screenBottom - edge * 0.6f, iw, screenBottom, clear, p.Col(0, 0, 0, 40));
+#if !defined(__ANDROID__)
     for (float y = kScreenTop + 6; y < screenBottom; y += 18.0f) c.Rect(-iw, y, iw, y + 2, c.Col(255, 255, 255, 14));
     const float sweep = std::fmod(look.elapsed, kSweepPeriod) - kSweepDelay;
     if (sweep >= 0.0f && c.fade > 0.0f)
@@ -258,6 +271,7 @@ void DrawTv(const Painter& p, const Painter& c, const TvLook& look)
         if (glowTop < y) c.Gradient(-iw, glowTop, iw, y, c.Col(255, 255, 255, 0), c.Col(220, 250, 255, 22));
         if (y < barBottom) c.Rect(-iw, y, iw, barBottom, c.Col(0, 0, 0, 56));
     }
+#endif
 }
 
 void DrawScreenMask(const Painter& p, float half_width, float screenBottom)
@@ -585,7 +599,7 @@ int DrawCategories(const Painter& c, const Fonts& fonts, const Input& in, Area a
     static int lastHover = -1;
     const ImVec2 at = c.ToDesign(in.pointer);
     const float barTop = area.top;
-    const float barBottom = area.top + 56.0f;
+    const float barBottom = area.top + 62.0f;
     const float barH = barBottom - barTop;
     const float radius = barH * 0.5f;
     const float mid = (barTop + barBottom) * 0.5f;
@@ -613,8 +627,8 @@ int DrawCategories(const Painter& c, const Fonts& fonts, const Input& in, Area a
             {
                 c.Rect(tx0, barTop + pad, tx1, barBottom - pad, c.Col(232, 232, 238), (barH - pad * 2.0f) * 0.5f);
             }
-            const float room = tabW - 18.0f;
-            const float full = kRowSize * 0.78f;
+            const float room = tabW - 14.0f;
+            const float full = kRowSize * 1.05f;
             const float wide = c.TextWidth(fonts.row, full, names[n].c_str());
             const float size = wide > room ? full * std::max(0.62f, room / wide) : full;
             const std::string name = FitWidth(c, fonts.row, size, names[n].c_str(), room);

@@ -5,6 +5,7 @@ import android.view.ViewGroup;
 import java.io.File;
 public class GameActivity extends org.libsdl.app.SDLActivity {
     private FpsOverlayView fpsOverlay;
+    private TouchControlsOverlay touchOverlay;
     @Override protected void onCreate(Bundle state) {
         try {
             String dir = getFilesDir().getAbsolutePath();
@@ -20,7 +21,8 @@ public class GameActivity extends org.libsdl.app.SDLActivity {
         } catch (Exception e) { android.util.Log.e("Recharged", "setup", e); }
         super.onCreate(state);
         setSurfaceReady(true);
-        addContentView(new TouchControlsOverlay(this), new ViewGroup.LayoutParams(
+        touchOverlay = new TouchControlsOverlay(this);
+        addContentView(touchOverlay, new ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         fpsOverlay = new FpsOverlayView(this);
         addContentView(fpsOverlay, new ViewGroup.LayoutParams(
@@ -41,8 +43,26 @@ public class GameActivity extends org.libsdl.app.SDLActivity {
         StrikersStorage.copyRechargedLog(this);
         super.onPause();
     }
+    @Override public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level >= TRIM_MEMORY_BACKGROUND) {
+            if (fpsOverlay != null) fpsOverlay.stop();
+            System.gc();
+        }
+    }
+    @Override public void onLowMemory() {
+        super.onLowMemory();
+        if (fpsOverlay != null) fpsOverlay.stop();
+        System.gc();
+    }
     @Override protected void onDestroy() {
         if (fpsOverlay != null) fpsOverlay.stop();
+        if (touchOverlay != null) {
+            touchOverlay.releaseBitmaps();
+            touchOverlay = null;
+        }
+        fpsOverlay = null;
+        setSurfaceReady(false);
         StrikersStorage.copyRechargedLog(this);
         super.onDestroy();
     }

@@ -228,6 +228,19 @@ void DrawDisplay(const PageModel& model, List& list, PageActions& actions)
             actions.zoom = *zoom;
     }
     list.Caption("TAMPILAN (PRDN)");
+#if defined(__ANDROID__)
+    list.Note("Original = bawaan game (1x). Resolusi 3D otomatis mengikuti Grafik.");
+    {
+        static const std::vector<std::string> kGraphicsOptions{"Low", "Medium", "Original", "Max"};
+        static int gfxIdx = 2;
+        if (const auto picked = list.Choice("Grafik", kGraphicsOptions, gfxIdx,
+                                            "Low = 1x ringan, Medium = 1x tajam, Original = 1x bawaan Wii, Max = 2x tajam."))
+        {
+            gfxIdx = *picked;
+            android_bridge::RequestGraphicsPreset(gfxIdx);
+        }
+    }
+#else
     list.Note("Original = bawaan game, Native = sesuai spek device.");
     {
         static const std::vector<std::string> kResOptions{
@@ -261,6 +274,7 @@ void DrawDisplay(const PageModel& model, List& list, PageActions& actions)
                 actions.setting = GameSettingChange{GameSetting::Upscaling, 1};
         }
     }
+#endif
     {
         static const std::vector<std::string> kRatioOptions{"Original", "4:3", "16:9", "18:9", "Native"};
         static int ratioIdx = 0;
@@ -277,17 +291,21 @@ void DrawDisplay(const PageModel& model, List& list, PageActions& actions)
             }
         }
     }
+#if !defined(__ANDROID__)
     list.Caption(T("menus.display.window"));
     SettingSwitch(list, actions, T("menus.display.fullscreen"), settings.fullscreen, GameSetting::Fullscreen);
     if (settings.pictures.size() > 1)
         if (const auto picked = list.Choice(T("menus.display.picture"), settings.pictures, settings.picture,
                                             settings.picture_about.c_str()))
             actions.setting = GameSettingChange{GameSetting::Picture, *picked};
+#endif
     list.Caption(T("menus.display.rendering"));
+#if !defined(__ANDROID__)
     if (!settings.resolutions.empty())
         if (const auto picked = list.Choice(T("menus.display.resolution"), settings.resolutions, settings.resolution,
                                             settings.resolution_about.c_str()))
             actions.setting = GameSettingChange{GameSetting::Resolution, *picked};
+#endif
     if (const auto tv = list.Switch(T("menus.display.style"), settings.picture_style == 1,
                                     T("menus.display.style_about"), T("menus.display.modern"),
                                     T("menus.display.original_tv")))
@@ -2799,6 +2817,7 @@ std::atomic<bool> s_menuOpen{false};
 std::atomic<bool> s_layoutEditReq{false};
 std::atomic<int> s_fpsSkin{1}; // default: Simple
 std::atomic<int> s_fpsSkinFromNative{-1};
+std::atomic<int> s_graphicsPreset{-1};
 } // namespace
 
 void SetGameFps(int fps) { s_gameFps.store(fps, std::memory_order_relaxed); }
@@ -2828,5 +2847,12 @@ void SetFpsSkinFromNative(int skin)
 
 int GetFpsSkin() { return s_fpsSkin.load(std::memory_order_relaxed); }
 int TakeFpsSkinFromNative() { return s_fpsSkinFromNative.exchange(-1, std::memory_order_acq_rel); }
+
+void RequestGraphicsPreset(int preset)
+{
+    s_graphicsPreset.store(std::clamp(preset, 0, 3), std::memory_order_release);
+}
+
+int TakeGraphicsPreset() { return s_graphicsPreset.exchange(-1, std::memory_order_acq_rel); }
 } // namespace android_bridge
 } // namespace mscharged::ui

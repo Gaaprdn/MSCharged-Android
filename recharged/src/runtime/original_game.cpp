@@ -1006,6 +1006,11 @@ int mscharged::RunOriginalGame(int argc, char** argv,
         mscharged::platform::SessionLogLine(languageChoice.unavailable
             ? "Language: " + launch.settings.language + " is not in this release; " + languageLabel
             : "Language: " + languageLabel);
+#if defined(__ANDROID__)
+        launch.settings.fullscreen = true;
+        if (launch.settings.replays_keep == 0 || launch.settings.replays_keep > 10)
+            launch.settings.replays_keep = 10;
+#endif
         Check(!resizeCheck || !launch.settings.fullscreen,"--resize-check requires a windowed launch; add --window");
         Check(!priorBoot || !resizeCheck,
               "The prior Boot stage retains original effects/NPC owners; resize teardown is not qualified");
@@ -2329,6 +2334,14 @@ const bool setWindowSize=true;
             windowMemory.emplace(host.window,launch.config.path);
         // The 3D resolution the hotkeys step from, for this run.
         std::string renderResolution=launch.settings.resolution;
+#if defined(__ANDROID__)
+        // On Android default to game's original 1x ("native") rather than full window or 3x/4x.
+        if(renderResolution=="window" || renderResolution=="3x" || renderResolution=="4x") {
+            renderResolution="native";
+            launch.settings.resolution="native";
+            if(nativeSend) VISetFrameBufferScale(mscharged::RenderScale(renderResolution));
+        }
+#endif
         // Once a second after a game frame, the network numbers: the overlay's
         // LAT in network sessions and DLY and RB in network matches with
         // rollback; and in those matches at most 60 FPS (kRollbackFrameRate).
@@ -7353,6 +7366,27 @@ const bool setWindowSize=true;
                 }
 #if defined(__ANDROID__) && defined(MSCHARGED_HAS_GAME_OVERLAY)
                 mscharged::ui::android_bridge::SetMenuOpen(hostMenus && hostMenus->IsShown());
+                if(const int preset=mscharged::ui::android_bridge::TakeGraphicsPreset(); preset>=0) {
+                    const bool perf=(preset==0 || preset==2);
+                    const std::string res=(preset==3) ? "2x" : "native";
+                    if(res!=renderResolution) {
+                        renderResolution=res;
+                        if(nativeSend) VISetFrameBufferScale(mscharged::RenderScale(renderResolution));
+                        launch.settings.resolution=renderResolution;
+                    }
+                    launch.settings.performance_mode=perf;
+                    if(configurePerformanceMode) configurePerformanceMode(perf);
+                    if(preset==2) {
+                        if(launch.settings.picture!="soft") modernPicture=launch.settings.picture;
+                        launch.settings.picture="soft";
+                    } else {
+                        launch.settings.picture=modernPicture=(preset==0 ? "clean" : "sharp");
+                    }
+                    showPicture();
+                    mscharged::platform::SessionLogLine("Display: Grafik preset "+std::to_string(preset)
+                        +" (res="+renderResolution+", perf="+(perf ? "on" : "off")
+                        +", picture="+launch.settings.picture+")");
+                }
 #endif
                 const auto size=aurora_get_window_size();
                 // The status's button, in the window's coordinates (the mouse's):

@@ -177,6 +177,26 @@ public final class TouchControlsOverlay extends View {
         super.onDetachedFromWindow();
     }
 
+    public void releaseBitmaps() {
+        polling = false;
+        removeCallbacks(statePollTask);
+        releaseAll();
+        for (Btn b : buttons) {
+            if (b.bitmap != null && !b.bitmap.isRecycled()) {
+                b.bitmap.recycle();
+                b.bitmap = null;
+            }
+        }
+        if (stickBase != null && !stickBase.isRecycled()) {
+            stickBase.recycle();
+            stickBase = null;
+        }
+        if (stickKnob != null && !stickKnob.isRecycled()) {
+            stickKnob.recycle();
+            stickKnob = null;
+        }
+    }
+
     private boolean isButtonVisible(Btn b) {
         if (editMode) return true;
         if (menuOpen) return false;

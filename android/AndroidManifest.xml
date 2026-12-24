@@ -3,7 +3,7 @@
   <uses-permission android:name="android.permission.INTERNET"/>
   <uses-permission android:name="android.permission.VIBRATE"/>
   <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
-  <application android:label="Recharged Uji" android:debuggable="true" android:extractNativeLibs="true" android:requestLegacyExternalStorage="true" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+  <application android:label="Recharged Uji" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:debuggable="true" android:extractNativeLibs="true" android:requestLegacyExternalStorage="true" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
     <activity android:name=".LauncherActivity" android:exported="true" android:screenOrientation="sensorLandscape"
       android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density|navigation"
       android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
