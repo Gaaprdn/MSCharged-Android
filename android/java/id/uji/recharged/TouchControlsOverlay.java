@@ -87,10 +87,41 @@ public final class TouchControlsOverlay extends View {
     private final Paint barText = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     private boolean controlsVisible = true;
+    private boolean inMatch = false;
+    private boolean menuOpen = false;
+    private boolean menuMouseDown = false;
+    private boolean polling = false;
     private boolean editMode = false;
     private int selected = SEL_NONE;
     private int dragTarget = SEL_NONE;
     private float dragOffsetX, dragOffsetY;
+
+    private static final long STATE_POLL_MS = 120L;
+    private final Runnable statePollTask = new Runnable() {
+        @Override public void run() {
+            if (!polling) return;
+            boolean dirty = false;
+            if (NativeBridge.takeLayoutEditRequest()) {
+                releaseAll();
+                editMode = true;
+                selected = 3; // Default pilih tombol A
+                dirty = true;
+            }
+            boolean nextInMatch = NativeBridge.isInMatch();
+            boolean nextMenuOpen = NativeBridge.isMenuOpen();
+            if (nextInMatch != inMatch || nextMenuOpen != menuOpen) {
+                boolean wasMenuOpen = menuOpen;
+                inMatch = nextInMatch;
+                menuOpen = nextMenuOpen;
+                if (!editMode && (menuOpen || !inMatch || wasMenuOpen)) {
+                    releaseAll();
+                }
+                dirty = true;
+            }
+            if (dirty) invalidate();
+            postDelayed(this, STATE_POLL_MS);
+        }
+    };
 
     private final RectF[] toolRects = new RectF[6];
     private final String[] toolLabels = {"UKUR-", "UKUR+", "OPAC-", "OPAC+", "RESET", "SIMPAN"};
@@ -130,6 +161,31 @@ public final class TouchControlsOverlay extends View {
         barText.setTypeface(Typeface.DEFAULT_BOLD);
 
         loadPrefs();
+    }
+
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        if (!polling) {
+            polling = true;
+            post(statePollTask);
+        }
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        polling = false;
+        removeCallbacks(statePollTask);
+        super.onDetachedFromWindow();
+    }
+
+    private boolean isButtonVisible(Btn b) {
+        if (editMode) return true;
+        if (menuOpen) return false;
+        if (!inMatch) return "menu".equals(b.icon);
+        return controlsVisible || b.isToggle || "menu".equals(b.icon) || "pause".equals(b.icon);
+    }
+
+    private boolean isStickVisible() {
+        return editMode || (!menuOpen && inMatch && controlsVisible);
     }
 
     private static Bitmap load(Context ctx, String name) {
@@ -247,7 +303,7 @@ public final class TouchControlsOverlay extends View {
 
         for (int i = 0; i < buttons.length; i++) {
             Btn b = buttons[i];
-            if (!editMode && !controlsVisible && !b.isToggle) continue;
+            if (!isButtonVisible(b)) continue;
             fill.setColor(b.down ? 0x88FFFFFF : (bgAlpha << 24));
             canvas.drawCircle(b.cx, b.cy, b.r, fill);
             float half = b.bitmap == null ? b.r : b.bitmap.getWidth() * 0.5f * scale * b.sizeMul;
@@ -261,7 +317,7 @@ public final class TouchControlsOverlay extends View {
             }
         }
 
-        if (editMode || controlsVisible) {
+        if (isStickVisible()) {
             fill.setColor(bgAlpha << 24);
             canvas.drawCircle(stickCx, stickCy, stickR, fill);
             float baseHalf = stickBase == null ? stickR : stickBase.getWidth() * 0.5f * scale * stickSizeMul;
@@ -516,8 +572,11 @@ public final class TouchControlsOverlay extends View {
         removeCallbacks(releaseClick);
         removeCallbacks(padLongPressTask);
         padPointerId = -1;
-        if (cursorPointerId != -1) cursorPointerId = -1;
-        sendMouse(0, MotionEvent.ACTION_UP, cursorLastX, cursorLastY);
+        if (cursorPointerId != -1 || menuMouseDown) {
+            cursorPointerId = -1;
+            menuMouseDown = false;
+            sendMouse(0, MotionEvent.ACTION_UP, cursorLastX, cursorLastY);
+        }
         stickPointerId = -1;
         stickX = stickCx; stickY = stickCy;
         setStickKeys(false, false, false, false);
@@ -538,13 +597,49 @@ public final class TouchControlsOverlay extends View {
         int idx = e.getActionIndex();
         if (action == MotionEvent.ACTION_CANCEL) { releaseAll(); return true; }
 
+        if (menuOpen) {
+            if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
+                if (cursorPointerId == -1) {
+                    cursorPointerId = e.getPointerId(idx);
+                    cursorLastX = e.getX(idx);
+                    cursorLastY = e.getY(idx);
+                    menuMouseDown = true;
+                    sendMouse(0, MotionEvent.ACTION_HOVER_MOVE, cursorLastX, cursorLastY);
+                    sendMouse(MotionEvent.BUTTON_PRIMARY, MotionEvent.ACTION_DOWN, cursorLastX, cursorLastY);
+                }
+                return true;
+            }
+            if (action == MotionEvent.ACTION_MOVE) {
+                for (int i = 0; i < e.getPointerCount(); i++) {
+                    if (e.getPointerId(i) == cursorPointerId) {
+                        cursorLastX = e.getX(i);
+                        cursorLastY = e.getY(i);
+                        sendMouse(MotionEvent.BUTTON_PRIMARY, MotionEvent.ACTION_MOVE, cursorLastX, cursorLastY);
+                        break;
+                    }
+                }
+                return true;
+            }
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP) {
+                if (e.getPointerId(idx) == cursorPointerId) {
+                    cursorLastX = e.getX(idx);
+                    cursorLastY = e.getY(idx);
+                    cursorPointerId = -1;
+                    menuMouseDown = false;
+                    sendMouse(0, MotionEvent.ACTION_UP, cursorLastX, cursorLastY);
+                }
+                return true;
+            }
+            return true;
+        }
+
         if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
             int pid = e.getPointerId(idx);
             float x = e.getX(idx), y = e.getY(idx);
             int hit = -1;
             double best = 1.25;
             for (int i = 0; i < buttons.length; i++) {
-                if (!controlsVisible && !buttons[i].isToggle) continue;
+                if (!isButtonVisible(buttons[i])) continue;
                 double d = Math.hypot(x - buttons[i].cx, y - buttons[i].cy) / Math.max(1f, buttons[i].r);
                 if (d <= best) { best = d; hit = i; }
             }
@@ -562,7 +657,7 @@ public final class TouchControlsOverlay extends View {
                 invalidate();
                 return true;
             }
-            if (controlsVisible && stickPointerId == -1 && Math.hypot(x - stickCx, y - stickCy) <= stickR * 1.45f) {
+            if (isStickVisible() && stickPointerId == -1 && Math.hypot(x - stickCx, y - stickCy) <= stickR * 1.45f) {
                 stickPointerId = pid;
                 updateStick(x, y);
                 invalidate();

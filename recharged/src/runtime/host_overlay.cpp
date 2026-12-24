@@ -982,7 +982,12 @@ void HostOverlay::Update(std::uint32_t surface_width, std::uint32_t surface_heig
 #else
     const bool cursors = false;
 #endif
-    const bool showing = performance_ || opacity > 0 || menus || hint || status || catchUp || scorebug || results
+#if defined(__ANDROID__)
+    const bool showPerf = false;
+#else
+    const bool showPerf = performance_.has_value();
+#endif
+    const bool showing = showPerf || opacity > 0 || menus || hint || status || catchUp || scorebug || results
                       || community || cursors;
     // The results' page now, and whether its parts move (then every frame).
     int resultsPage = -1;
@@ -1038,7 +1043,7 @@ void HostOverlay::Update(std::uint32_t surface_width, std::uint32_t surface_heig
     ImDrawList* draw = ImGui::GetForegroundDrawList();
     const float shadow = std::max(1.0f, std::round(size / 15.0f));
     std::optional<FpsOverlayLayout> performanceLayout;
-    if (performance_) {
+    if (showPerf) {
         std::array<std::array<char, 8>, kMaxPerformanceMetrics> strings{};
         std::array<FpsOverlayText, kMaxPerformanceMetrics> text{};
         for (std::size_t n = 0; n < count; ++n) {
@@ -1066,7 +1071,7 @@ void HostOverlay::Update(std::uint32_t surface_width, std::uint32_t surface_heig
         performanceLayout = layout;
     }
     const float messageSize = MessageFontSize(size);
-    const bool belowPerformance = performance_ && *performance_ == OverlayCorner::TopLeft;
+    const bool belowPerformance = showPerf && *performance_ == OverlayCorner::TopLeft;
     // The hint: its keys as glyphs (a key of the keyboard, the Wii Remote's
     // HOME), then its text, on a plate in the menus' look.
     float below = 0; // how far a message moves down for it
@@ -1108,7 +1113,7 @@ void HostOverlay::Update(std::uint32_t surface_width, std::uint32_t surface_heig
     std::optional<OverlayBadgeLayout> badge;
 #if defined(MSCHARGED_HAS_GAME_OVERLAY)
     if (community) {
-        const bool bottomRight = performance_ && *performance_ == OverlayCorner::BottomRight;
+        const bool bottomRight = showPerf && *performance_ == OverlayCorner::BottomRight;
         badge = LayoutOverlayBadge(surface_width, surface_height, picture[0], picture[1], picture[2], picture[3],
                                    bottomRight ? &*performanceLayout : nullptr);
         const bool lit = communityHover_ && communityOpacity == kOpacitySteps;
@@ -1148,7 +1153,7 @@ void HostOverlay::Update(std::uint32_t surface_width, std::uint32_t surface_heig
                                        : 0.0f;
         const float width = std::max({measure(titleSize, status->title), measure(messageSize, status->text), actionRow})
                           + edge;
-        const bool bottomRight = performance_ && *performance_ == OverlayCorner::BottomRight;
+        const bool bottomRight = showPerf && *performance_ == OverlayCorner::BottomRight;
         const auto layout = LayoutOverlayStatus(surface_width, surface_height, messageSize, titleSize, width,
                                                 bottomRight ? &*performanceLayout : nullptr, buttonHeight,
                                                 badge ? &*badge : nullptr);

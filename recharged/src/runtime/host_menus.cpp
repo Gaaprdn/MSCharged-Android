@@ -1294,7 +1294,7 @@ ui::Input HostMenus::ReadInput()
     // (Not on the first frame the pages have the input.)
     in.pointer_moved = valid && lastPointer_ && (io.MousePos.x != lastPointer_->x || io.MousePos.y != lastPointer_->y);
     lastPointer_ = io.MousePos;
-    if (in.pointer_moved) pointerShown_ = true;
+    if (in.pointer_moved || (valid && ImGui::IsMouseClicked(ImGuiMouseButton_Left))) pointerShown_ = true;
     in.pointer_shown = pointerShown_ && valid;
     in.click = mouse && ImGui::IsMouseClicked(ImGuiMouseButton_Left);
     in.held = mouse && ImGui::IsMouseDown(ImGuiMouseButton_Left);

@@ -589,7 +589,7 @@ void mscharged_tweak_view_middle_span(int horizontal, int move_position, int* po
 
 bool mscharged_tweak_performance_match(void)
 {
-#if defined(__SWITCH__)
+#if defined(__SWITCH__) || defined(__ANDROID__)
     return sPerformanceMode;
 #else
     return sPerformanceMode && g_pGame != nullptr;

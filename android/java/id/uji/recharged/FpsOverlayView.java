@@ -18,7 +18,6 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.system.Os;
 import android.system.OsConstants;
-import android.view.Choreographer;
 import android.view.MotionEvent;
 import android.view.View;
 import android.widget.Toast;
@@ -27,13 +26,14 @@ import java.io.BufferedReader;
 import java.io.FileReader;
 
 // Overlay performa/FPS dengan 2 pilihan tampilan: SIMPLE dan MARIO (plus OFF).
-// - FPS dihitung via Choreographer pada main thread (dimulai saat attach & resume).
+// - FPS diambil langsung dari engine game (NativeBridge.getGameFps) agar akurat sesuai render game.
+// - Skin (Off/Simple/Mario) tersinkron 2 arah dengan Pengaturan -> Display -> Skin FPS Meter.
 // - CPU, GPU, TEMP dibaca di background HandlerThread agar tidak memblok UI.
 // - Fallback aman untuk Android 8–15 (SELinux membatasi /proc/stat & sebagian sysfs):
 //   * CPU: /proc/stat -> /proc/self/stat (pakai _SC_CLK_TCK & _SC_NPROCESSORS_CONF asli) -> rasio cpufreq.
-//   * GPU: kgsl gpu_busy_percentage -> kgsl gpubusy -> Mali/MediaTek sysfs -> estimasi frame load.
+//   * GPU: kgsl gpu_busy_percentage -> kgsl gpubusy -> Mali/MediaTek sysfs -> "--".
 //   * TEMP: thermal zone CPU/GPU -> suhu baterai (selalu tersedia).
-public final class FpsOverlayView extends View implements Choreographer.FrameCallback {
+public final class FpsOverlayView extends View {
     public static final int STYLE_OFF = 0;
     public static final int STYLE_SIMPLE = 1;
     public static final int STYLE_MARIO = 2;
@@ -44,6 +44,7 @@ public final class FpsOverlayView extends View implements Choreographer.FrameCal
     private static final String KEY_POS_Y = "pos_y";
 
     private static final long STATS_INTERVAL_MS = 1000L;
+    private static final long SYNC_INTERVAL_MS = 150L;
     private static final long LONG_PRESS_MS = 550L;
 
     private static final String[] GPU_PATHS = {
@@ -62,18 +63,11 @@ public final class FpsOverlayView extends View implements Choreographer.FrameCal
     private float barW, barH, barLeft, barTop;
 
     private volatile boolean running;
-    private volatile int fpsValue = 60;
+    private volatile int fpsValue = -1;
     private volatile int tempC = -1;
     private volatile int gpuPct = -1;
     private volatile int cpuPct = -1;
-    private volatile int frameLoadPct = 0;
     private String resLabel = "FHD+";
-
-    private int frameCount;
-    private long lastFpsNs;
-    private long prevFrameNs;
-    private long accumFrameDeltaNs;
-    private int accumFrameSamples;
 
     private long prevSysTotal = -1, prevSysBusy = -1;
     private long prevProcTicks = -1, prevProcWallMs = -1;
@@ -87,11 +81,31 @@ public final class FpsOverlayView extends View implements Choreographer.FrameCal
     private HandlerThread bgThread;
     private Handler bgHandler;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final Runnable syncTask = new Runnable() {
+        @Override public void run() {
+            if (!running) return;
+            boolean dirty = false;
+            int fromNative = NativeBridge.takeFpsSkinFromNative();
+            if (fromNative >= 0 && fromNative != style) {
+                setStyle(fromNative, false);
+                dirty = true;
+            }
+            int realFps = NativeBridge.getGameFps();
+            if (realFps != fpsValue) {
+                fpsValue = realFps;
+                if (style != STYLE_OFF) dirty = true;
+            }
+            if (dirty) invalidate();
+            mainHandler.postDelayed(this, SYNC_INTERVAL_MS);
+        }
+    };
     private final Runnable statsTask = new Runnable() {
         @Override public void run() {
             if (!running) return;
-            sampleStats();
-            postInvalidate();
+            if (style != STYLE_OFF) {
+                sampleStats();
+                postInvalidate();
+            }
             if (bgHandler != null && running) {
                 bgHandler.postDelayed(this, STATS_INTERVAL_MS);
             }
@@ -117,9 +131,10 @@ public final class FpsOverlayView extends View implements Choreographer.FrameCal
     public FpsOverlayView(Context ctx) {
         super(ctx);
         prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        style = prefs.getInt(KEY_STYLE, STYLE_SIMPLE);
+        style = Math.max(STYLE_OFF, Math.min(STYLE_MARIO, prefs.getInt(KEY_STYLE, STYLE_SIMPLE)));
         posX = prefs.getFloat(KEY_POS_X, -1f);
         posY = prefs.getFloat(KEY_POS_Y, -1f);
+        NativeBridge.setFpsSkin(style);
 
         try {
             long t = Os.sysconf(OsConstants._SC_CLK_TCK);
@@ -145,8 +160,13 @@ public final class FpsOverlayView extends View implements Choreographer.FrameCal
     }
 
     public void setStyle(int newStyle) {
-        style = newStyle;
+        setStyle(newStyle, true);
+    }
+
+    private void setStyle(int newStyle, boolean syncNative) {
+        style = Math.max(STYLE_OFF, Math.min(STYLE_MARIO, newStyle));
         prefs.edit().putInt(KEY_STYLE, style).apply();
+        if (syncNative) NativeBridge.setFpsSkin(style);
         invalidate();
     }
 
@@ -163,17 +183,10 @@ public final class FpsOverlayView extends View implements Choreographer.FrameCal
     public void start() {
         if (running) return;
         running = true;
-        lastFpsNs = 0L;
-        prevFrameNs = 0L;
-        frameCount = 0;
-        accumFrameDeltaNs = 0L;
-        accumFrameSamples = 0;
+        NativeBridge.setFpsSkin(style);
 
-        mainHandler.post(() -> {
-            if (!running) return;
-            Choreographer.getInstance().removeFrameCallback(this);
-            Choreographer.getInstance().postFrameCallback(this);
-        });
+        mainHandler.removeCallbacks(syncTask);
+        mainHandler.post(syncTask);
 
         if (bgThread == null || !bgThread.isAlive()) {
             bgThread = new HandlerThread("MSChargedStats");
@@ -184,8 +197,10 @@ public final class FpsOverlayView extends View implements Choreographer.FrameCal
         // Ambil sampel awal cepat, lalu sampel kedua 300ms kemudian agar CPU langsung terisi (tidak lama di "--")
         bgHandler.post(() -> {
             if (!running) return;
-            sampleStats();
-            postInvalidate();
+            if (style != STYLE_OFF) {
+                sampleStats();
+                postInvalidate();
+            }
             if (bgHandler != null && running) bgHandler.postDelayed(statsTask, 300L);
         });
     }
@@ -193,9 +208,7 @@ public final class FpsOverlayView extends View implements Choreographer.FrameCal
     public void stop() {
         running = false;
         mainHandler.removeCallbacks(longPressTask);
-        try {
-            Choreographer.getInstance().removeFrameCallback(this);
-        } catch (Throwable ignored) {}
+        mainHandler.removeCallbacks(syncTask);
         if (bgHandler != null) {
             bgHandler.removeCallbacks(statsTask);
         }
@@ -204,37 +217,6 @@ public final class FpsOverlayView extends View implements Choreographer.FrameCal
             bgThread = null;
             bgHandler = null;
         }
-    }
-
-    @Override public void doFrame(long frameTimeNanos) {
-        if (!running) return;
-        if (lastFpsNs == 0L) {
-            lastFpsNs = frameTimeNanos;
-            prevFrameNs = frameTimeNanos;
-        } else {
-            long frameDt = frameTimeNanos - prevFrameNs;
-            prevFrameNs = frameTimeNanos;
-            if (frameDt > 0 && frameDt < 200_000_000L) {
-                accumFrameDeltaNs += frameDt;
-                accumFrameSamples++;
-            }
-            frameCount++;
-            long dt = frameTimeNanos - lastFpsNs;
-            if (dt >= 500_000_000L) {
-                fpsValue = Math.max(0, Math.min(240, Math.round(frameCount * 1_000_000_000f / dt)));
-                if (accumFrameSamples > 0) {
-                    float avgMs = (accumFrameDeltaNs / (float) accumFrameSamples) / 1_000_000f;
-                    // Perkiraan beban render terhadap target 60Hz (16.67ms) sebagai fallback GPU bila sysfs dikunci.
-                    frameLoadPct = Math.max(5, Math.min(99, Math.round(avgMs / 16.67f * 65f)));
-                }
-                frameCount = 0;
-                accumFrameDeltaNs = 0L;
-                accumFrameSamples = 0;
-                lastFpsNs = frameTimeNanos;
-                if (style != STYLE_OFF) invalidate();
-            }
-        }
-        Choreographer.getInstance().postFrameCallback(this);
     }
 
     @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
@@ -376,13 +358,12 @@ public final class FpsOverlayView extends View implements Choreographer.FrameCal
         c.restore();
 
         String[] labels = {"FPS", "RES", "TEMP", "GPU", "CPU"};
-        int g = gpuPct >= 0 ? gpuPct : frameLoadPct;
         int cp = cpuPct >= 0 ? cpuPct : 0;
         String[] vals = {
-                String.valueOf(fpsValue),
+                fpsValue >= 0 ? String.valueOf(fpsValue) : "--",
                 resLabel,
                 tempC >= 0 ? (tempC + "°C") : "--",
-                g + "%",
+                gpuPct >= 0 ? (gpuPct + "%") : "--",
                 cp + "%"
         };
         int[] colors = {0xFF55DAE6, 0xFFD68DFF, 0xFFFF784E, 0xFF66B2FF, 0xFFFFD447};
@@ -435,13 +416,12 @@ public final class FpsOverlayView extends View implements Choreographer.FrameCal
         };
         int[] valColors = {0xFF58F2EC, 0xFFF0BCFF, 0xFFFFB24A, 0xFF7CC8FF, 0xFFFFEA66};
         String[] labels = {"FPS", "RES", "TEMP", "GPU", "CPU"};
-        int g = gpuPct >= 0 ? gpuPct : frameLoadPct;
         int cp = cpuPct >= 0 ? cpuPct : 0;
         String[] vals = {
-                String.valueOf(fpsValue),
+                fpsValue >= 0 ? String.valueOf(fpsValue) : "--",
                 resLabel,
                 tempC >= 0 ? (tempC + "°C") : "--",
-                g + "%",
+                gpuPct >= 0 ? (gpuPct + "%") : "--",
                 cp + "%"
         };
 

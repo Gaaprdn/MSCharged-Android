@@ -276,4 +276,26 @@ bool PageCompact(PageId id);
 // Its items in `list`: those of its category `category`.
 void DrawPage(PageId id, int category, const std::string& key, const PageModel& model, PageState& state, List& list,
               PageActions& actions);
+
+// Android host <-> Java UI bridge state (atomic, safe from any thread).
+namespace android_bridge
+{
+void SetGameFps(int fps);
+int GetGameFps();
+
+void SetInMatch(bool in_match);
+bool IsInMatch();
+
+void SetMenuOpen(bool open);
+bool IsMenuOpen();
+
+void RequestLayoutEdit();
+bool TakeLayoutEditRequest();
+
+// 0 = Off, 1 = Simple, 2 = Mario (matches FpsOverlayView.STYLE_*)
+void SetFpsSkin(int skin);
+void SetFpsSkinFromNative(int skin);
+int GetFpsSkin();
+int TakeFpsSkinFromNative(); // -1 if unchanged by native Settings
+} // namespace android_bridge
 } // namespace mscharged::ui

@@ -875,10 +875,11 @@ void List::Rail(float view)
     const float thumb = std::clamp(track * view / std::max(view, y_), 44.0f, track);
     const float thumbTop = trackTop + (track - thumb) * std::clamp(state_.scroll / most, 0.0f, 1.0f);
     const bool shown = in_.pointer_shown;
-    const bool overUp = shown && Inside(at, x0, top, x1, top + kRailWidth);
-    const bool overDown = shown && Inside(at, x0, bottom - kRailWidth, x1, bottom);
-    const bool overThumb = shown && Inside(at, x0, thumbTop, x1, thumbTop + thumb);
-    const bool overTrack = shown && Inside(at, x0, trackTop, x1, trackBottom);
+    const float hitX0 = x0 - 8.0f, hitX1 = x1 + 28.0f;
+    const bool overUp = shown && Inside(at, hitX0, top, hitX1, top + kRailWidth);
+    const bool overDown = shown && Inside(at, hitX0, bottom - kRailWidth, hitX1, bottom);
+    const bool overThumb = shown && Inside(at, hitX0, thumbTop, hitX1, thumbTop + thumb);
+    const bool overTrack = shown && Inside(at, hitX0, trackTop, hitX1, trackBottom);
     const float rowStep = kRowHeight + kGap;
     if (in_.click)
     {
@@ -897,7 +898,11 @@ void List::Rail(float view)
         }
         else if (overTrack)
         {
-            state_.target += (at.y < thumbTop ? -1.0f : 1.0f) * view * 0.85f;
+            // Jump thumb center to touch position and immediately allow dragging.
+            state_.dragging = true;
+            state_.drag = thumb * 0.5f;
+            const float f = std::clamp((at.y - state_.drag - trackTop) / std::max(1.0f, track - thumb), 0.0f, 1.0f);
+            state_.target = state_.scroll = f * most;
             Play(Sound::Step);
         }
     }

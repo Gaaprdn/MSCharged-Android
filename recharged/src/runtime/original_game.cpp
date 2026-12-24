@@ -11,7 +11,12 @@
 #include "runtime/original_sh_menu_diagnostic.h"
 #include <charconv>
 #include <atomic>
+#include <cmath>
 #include <limits>
+#if defined(__ANDROID__)
+#include <jni.h>
+#include "ui/rui_pages.h"
+#endif
 
 namespace mscharged {
 extern std::atomic<bool> g_dkPerfMode;
@@ -7340,7 +7345,15 @@ const bool setWindowSize=true;
                     s_fpsComboWasDown=comboDown;
                 }
 #endif
-                if(const auto rate=frameRate.Sample(frames,now)) hostOverlay->SetRate(*rate);
+                if(const auto rate=frameRate.Sample(frames,now)) {
+                    hostOverlay->SetRate(*rate);
+#if defined(__ANDROID__)
+                    mscharged::ui::android_bridge::SetGameFps(std::clamp(int(std::lround(*rate)), 0, 999));
+#endif
+                }
+#if defined(__ANDROID__) && defined(MSCHARGED_HAS_GAME_OVERLAY)
+                mscharged::ui::android_bridge::SetMenuOpen(hostMenus && hostMenus->IsShown());
+#endif
                 const auto size=aurora_get_window_size();
                 // The status's button, in the window's coordinates (the mouse's):
                 // lit under the mouse, and its click the host's.
@@ -7433,6 +7446,12 @@ const bool setWindowSize=true;
             if(now-matchChecked>=std::chrono::milliseconds(250)) {
                 matchChecked=now;
                 mscharged::platform::SetNativeMatchRunning(inMatch());
+#if defined(__ANDROID__)
+                ChargedPresenceSnapshot matchSnap{};
+                const bool activeMatch = presenceSnapshot && presenceSnapshot(&matchSnap, sizeof matchSnap)
+                    && matchSnap.in_match && matchSnap.mode != 2 && !matchSnap.match_menu;
+                mscharged::ui::android_bridge::SetInMatch(activeMatch);
+#endif
             }
             // Whose hand the mouse moves while keyboard & mouse play beside
             // player 1's controller: what the game's screen takes.
@@ -7716,3 +7735,32 @@ const bool setWindowSize=true;
         mscharged::platform::TerminateProcessNow(1);
     }
 }
+
+#if defined(__ANDROID__)
+extern "C" {
+JNIEXPORT jint JNICALL Java_id_uji_recharged_NativeBridge_nativeGetGameFps(JNIEnv*, jclass)
+{
+    return static_cast<jint>(mscharged::ui::android_bridge::GetGameFps());
+}
+JNIEXPORT jboolean JNICALL Java_id_uji_recharged_NativeBridge_nativeIsInMatch(JNIEnv*, jclass)
+{
+    return mscharged::ui::android_bridge::IsInMatch() ? JNI_TRUE : JNI_FALSE;
+}
+JNIEXPORT jboolean JNICALL Java_id_uji_recharged_NativeBridge_nativeIsMenuOpen(JNIEnv*, jclass)
+{
+    return mscharged::ui::android_bridge::IsMenuOpen() ? JNI_TRUE : JNI_FALSE;
+}
+JNIEXPORT jboolean JNICALL Java_id_uji_recharged_NativeBridge_nativeTakeLayoutEditRequest(JNIEnv*, jclass)
+{
+    return mscharged::ui::android_bridge::TakeLayoutEditRequest() ? JNI_TRUE : JNI_FALSE;
+}
+JNIEXPORT void JNICALL Java_id_uji_recharged_NativeBridge_nativeSetFpsSkin(JNIEnv*, jclass, jint skin)
+{
+    mscharged::ui::android_bridge::SetFpsSkin(static_cast<int>(skin));
+}
+JNIEXPORT jint JNICALL Java_id_uji_recharged_NativeBridge_nativeTakeFpsSkinFromNative(JNIEnv*, jclass)
+{
+    return static_cast<jint>(mscharged::ui::android_bridge::TakeFpsSkinFromNative());
+}
+}
+#endif

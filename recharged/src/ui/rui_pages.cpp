@@ -12,6 +12,7 @@
 #include "platform/competitive_rules.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <functional>
@@ -335,6 +336,16 @@ void DrawDisplay(const PageModel& model, List& list, PageActions& actions)
             actions.setting = GameSettingChange{GameSetting::BackgroundRate, *picked};
     }
 
+#if defined(__ANDROID__)
+    list.Caption("FPS METER");
+    {
+        static const std::vector<std::string> kFpsSkins{"Off", "Simple", "Mario"};
+        const int curSkin = std::clamp(android_bridge::GetFpsSkin(), 0, 2);
+        if (const auto picked = list.Choice("Skin FPS Meter", kFpsSkins, curSkin,
+                                            "Pilih tampilan FPS meter di layar (Off, Simple, atau Mario)."))
+            android_bridge::SetFpsSkinFromNative(*picked);
+    }
+#else
     list.Caption(T("menus.display.performance"));
     SettingSwitch(list, actions, T("menus.display.performance_numbers"), settings.performance_numbers,
                   GameSetting::PerformanceNumbers, T("menus.display.performance_numbers_about"));
@@ -345,6 +356,7 @@ void DrawDisplay(const PageModel& model, List& list, PageActions& actions)
         CycleSetting(list, actions, T("menus.display.corner"), corners, settings.performance_corner, nullptr,
                      GameSetting::PerformanceCorner);
     }
+#endif
 }
 
 using Controller = overlay::GameSettingsModel::Controller;
@@ -405,6 +417,14 @@ void DrawControls(const PageModel& model, List& list, PageActions& actions)
     using overlay::GameSetting;
     using overlay::GameSettingChange;
     const auto& settings = model.overlay.settings;
+#if defined(__ANDROID__)
+    list.Caption("TOMBOL LAYAR (TOUCH)");
+    if (list.Plate("Edit Layout Tombol", "Atur posisi, ukuran, dan transparansi tombol di layar."))
+    {
+        android_bridge::RequestLayoutEdit();
+        actions.close = true;
+    }
+#endif
     // Who plays as which player: each opens its choice of controllers.
     list.Caption(T("menus.controls.players_caption"));
     const bool players = settings.players_live && !model.network_match;
@@ -2768,4 +2788,45 @@ void DrawPage(PageId id, int category, const std::string& key, const PageModel& 
     case PageId::Draft: DrawDraft(model, list); break;
     }
 }
+
+namespace android_bridge
+{
+namespace
+{
+std::atomic<int> s_gameFps{-1};
+std::atomic<bool> s_inMatch{false};
+std::atomic<bool> s_menuOpen{false};
+std::atomic<bool> s_layoutEditReq{false};
+std::atomic<int> s_fpsSkin{1}; // default: Simple
+std::atomic<int> s_fpsSkinFromNative{-1};
+} // namespace
+
+void SetGameFps(int fps) { s_gameFps.store(fps, std::memory_order_relaxed); }
+int GetGameFps() { return s_gameFps.load(std::memory_order_relaxed); }
+
+void SetInMatch(bool in_match) { s_inMatch.store(in_match, std::memory_order_relaxed); }
+bool IsInMatch() { return s_inMatch.load(std::memory_order_relaxed); }
+
+void SetMenuOpen(bool open) { s_menuOpen.store(open, std::memory_order_relaxed); }
+bool IsMenuOpen() { return s_menuOpen.load(std::memory_order_relaxed); }
+
+void RequestLayoutEdit() { s_layoutEditReq.store(true, std::memory_order_release); }
+bool TakeLayoutEditRequest() { return s_layoutEditReq.exchange(false, std::memory_order_acq_rel); }
+
+void SetFpsSkin(int skin)
+{
+    const int clamped = std::clamp(skin, 0, 2);
+    s_fpsSkin.store(clamped, std::memory_order_relaxed);
+}
+
+void SetFpsSkinFromNative(int skin)
+{
+    const int clamped = std::clamp(skin, 0, 2);
+    s_fpsSkin.store(clamped, std::memory_order_relaxed);
+    s_fpsSkinFromNative.store(clamped, std::memory_order_release);
+}
+
+int GetFpsSkin() { return s_fpsSkin.load(std::memory_order_relaxed); }
+int TakeFpsSkinFromNative() { return s_fpsSkinFromNative.exchange(-1, std::memory_order_acq_rel); }
+} // namespace android_bridge
 } // namespace mscharged::ui

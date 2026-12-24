@@ -14,7 +14,7 @@ diff --git a/src/Game/Camera/CameraMan.cpp b/src/Game/Camera/CameraMan.cpp
  #include "NL/nlFile.h"
  #include "NL/nlMemory.h"
  #include "NL/nlSlotPool.h"
-+#if defined(MSCHARGED_TWEAKS) && defined(__SWITCH__)
++#if defined(MSCHARGED_TWEAKS) && (defined(__SWITCH__) || defined(__ANDROID__))
 +#include "mscharged_tweaks.h"
 +class cGame;
 +extern cGame* g_pGame;
@@ -26,8 +26,8 @@ diff --git a/src/Game/Camera/CameraMan.cpp b/src/Game/Camera/CameraMan.cpp
          ImpostorManager* impostorManager = ImpostorManager::GetInstance();
          impostorManager->mUpdateClusters = cameraType != eCameraType_Gameplay;
          int updatePeriod = cameraType == eCameraType_Gameplay ? 2 : 1;
-+#if defined(MSCHARGED_TWEAKS) && defined(__SWITCH__)
-+        if (mscharged_tweak_performance_mode() && g_pGame != nullptr)
++#if defined(MSCHARGED_TWEAKS) && (defined(__SWITCH__) || defined(__ANDROID__))
++        if (mscharged_tweak_performance_mode())
 +            updatePeriod = 4;
 +#endif
          ImpostorManager::GetInstance()->SetUpdatePeriod(updatePeriod);
@@ -40,7 +40,7 @@ diff --git a/src/Game/Render/CrowdImpostorManager.cpp b/src/Game/Render/CrowdImp
  #include "NL/nlDLListContainer.h"
  #include "NL/nlMemory.h"
  #include "NL/platvmath.h"
-+#if defined(MSCHARGED_TWEAKS) && defined(__SWITCH__)
++#if defined(MSCHARGED_TWEAKS) && (defined(__SWITCH__) || defined(__ANDROID__))
 +#include "mscharged_tweaks.h"
 +#endif
  
@@ -50,7 +50,7 @@ diff --git a/src/Game/Render/CrowdImpostorManager.cpp b/src/Game/Render/CrowdImp
          CrowdPointCallback callback(object);
          callback.mLayout = GetCrowdImpostorManager()->AllocateLayout();
          callback.mLayout->mObject = object;
-+#if defined(MSCHARGED_TWEAKS) && defined(__SWITCH__)
++#if defined(MSCHARGED_TWEAKS) && (defined(__SWITCH__) || defined(__ANDROID__))
 +        float rowSpacing = sfDistanceBetweenCrowdRows;
 +        float memberSpacing = sfDistanceBetweenCrowdMembers;
 +        if (mscharged_tweak_performance_mode())
