@@ -227,33 +227,25 @@ void DrawDisplay(const PageModel& model, List& list, PageActions& actions)
                                           T("menus.display.zoom_level_about")))
             actions.zoom = *zoom;
     }
-    list.Caption("TAMPILAN (PRDN)");
 #if defined(__ANDROID__)
-    list.Note("Original = bawaan game (480p), Native = sesuai resolusi layar device.");
+    list.Caption("TAMPILAN");
     if (!settings.resolutions.empty())
         if (const auto picked = list.Choice("Resolusi", settings.resolutions, settings.resolution,
-                                            "Original = 480p bawaan Wii, Native = resolusi layar device."))
+                                            "Original = 480p bawaan Wii, Native = resolusi layar device. Cutscene/selebrasi otomatis DRS maks 720p."))
             actions.setting = GameSettingChange{GameSetting::Resolution, *picked};
     {
         static const std::vector<std::string> kGraphicsOptions{"Very Low", "Low", "Medium", "Original", "Max"};
-        static int gfxIdx = 0;
+        static int gfxIdx = 3; // Default: Original (performance mode off)
         if (const auto picked = list.Choice(
                 "Grafik", kGraphicsOptions, gfxIdx,
-                "Very Low = semua off (clean), Low = semua off (sharp), Medium = penonton ON (efek berat off), Original = bawaan Wii, Max = full detail."))
+                "Very Low = semua off (clean), Low = semua off (sharp), Medium = penonton ON (efek berat off), Original = bawaan game, Max = full detail."))
         {
             gfxIdx = *picked;
             android_bridge::RequestGraphicsPreset(gfxIdx);
         }
     }
-    if (const auto drs = list.Switch("Dynamic Resolusi", android_bridge::IsDrsEnabled(),
-                                     "Otomatis turun bertahap saat berat dan naik lagi saat lancar.",
-                                     "Off", "On"))
-        android_bridge::SetDrsEnabled(*drs);
-    if (const auto logOn = list.Switch("Log Frame (CSV)", android_bridge::IsFrameLogEnabled(),
-                                       "Matikan agar menu & game lebih ringan (tanpa tulis CSV tiap frame).",
-                                       "Off", "On"))
-        android_bridge::SetFrameLogEnabled(*logOn);
 #else
+    list.Caption("TAMPILAN (PRDN)");
     list.Note("Original = bawaan game, Native = sesuai spek device.");
     {
         static const std::vector<std::string> kResOptions{
@@ -287,7 +279,6 @@ void DrawDisplay(const PageModel& model, List& list, PageActions& actions)
                 actions.setting = GameSettingChange{GameSetting::Upscaling, 1};
         }
     }
-#endif
     {
         static const std::vector<std::string> kRatioOptions{"Original", "4:3", "16:9", "18:9", "Native"};
         static int ratioIdx = 0;
@@ -304,21 +295,17 @@ void DrawDisplay(const PageModel& model, List& list, PageActions& actions)
             }
         }
     }
-#if !defined(__ANDROID__)
     list.Caption(T("menus.display.window"));
     SettingSwitch(list, actions, T("menus.display.fullscreen"), settings.fullscreen, GameSetting::Fullscreen);
     if (settings.pictures.size() > 1)
         if (const auto picked = list.Choice(T("menus.display.picture"), settings.pictures, settings.picture,
                                             settings.picture_about.c_str()))
             actions.setting = GameSettingChange{GameSetting::Picture, *picked};
-#endif
     list.Caption(T("menus.display.rendering"));
-#if !defined(__ANDROID__)
     if (!settings.resolutions.empty())
         if (const auto picked = list.Choice(T("menus.display.resolution"), settings.resolutions, settings.resolution,
                                             settings.resolution_about.c_str()))
             actions.setting = GameSettingChange{GameSetting::Resolution, *picked};
-#endif
     if (const auto tv = list.Switch(T("menus.display.style"), settings.picture_style == 1,
                                     T("menus.display.style_about"), T("menus.display.modern"),
                                     T("menus.display.original_tv")))
@@ -331,7 +318,6 @@ void DrawDisplay(const PageModel& model, List& list, PageActions& actions)
                                            T("menus.display.upscaling_about"), T("menus.display.smooth"),
                                            T("menus.display.sharp")))
             actions.setting = GameSettingChange{GameSetting::Upscaling, *sharp ? 1 : 0};
-#if !defined(__ANDROID__)
     // Android: the Grafik choice sets this.
     SettingSwitch(list, actions, T("menus.display.performance_mode"), settings.performance_mode,
                   GameSetting::PerformanceMode, T("menus.display.performance_mode_about"));
@@ -365,9 +351,15 @@ void DrawDisplay(const PageModel& model, List& list, PageActions& actions)
     {
         std::vector<std::string> rates{T("menus.display.background_off")};
         for (const int rate : kBackgroundFrameRates) rates.push_back(std::to_string(rate));
+#if defined(__ANDROID__)
+        if (const auto picked = list.Choice("Menu", rates, settings.background_rate,
+                                            "Atur batas FPS saat di menu (resolusi menu otomatis 540p). Default 30."))
+            actions.setting = GameSettingChange{GameSetting::BackgroundRate, *picked};
+#else
         if (const auto picked = list.Choice(T("menus.display.background"), rates, settings.background_rate,
                                             T("menus.display.background_about")))
             actions.setting = GameSettingChange{GameSetting::BackgroundRate, *picked};
+#endif
     }
 
 #if defined(__ANDROID__)
@@ -2834,7 +2826,7 @@ std::atomic<bool> s_layoutEditReq{false};
 std::atomic<int> s_fpsSkin{1}; // default: Simple
 std::atomic<int> s_fpsSkinFromNative{-1};
 std::atomic<int> s_graphicsPreset{-1};
-std::atomic<bool> s_drsEnabled{true};
+std::atomic<bool> s_drsEnabled{false};
 std::atomic<bool> s_frameLogEnabled{false};
 } // namespace
 

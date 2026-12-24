@@ -44,6 +44,10 @@ public:
     // frame. The original rate without a background rate is the game's own
     // VI pacing again.
     void Configure(FrameRate rate, bool vsync, int background_hz);
+#if defined(__ANDROID__)
+    // Android uses the background rate slot to cap FPS while in menus.
+    void SetMenuActive(bool active);
+#endif
 
 private:
     FrameRate HeldRate(double display_hz) const;
@@ -53,6 +57,9 @@ private:
     FrameRate rate_;
     bool rollback_cap_ = false;
     bool background_ = false;
+#if defined(__ANDROID__)
+    bool menu_active_ = false;
+#endif
     bool vsync_;
     SDL_Window* window_;
     void (*configure_game_)(void (*)());

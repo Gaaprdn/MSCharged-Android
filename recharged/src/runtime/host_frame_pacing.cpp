@@ -35,7 +35,11 @@ HostFramePacing::HostFramePacing(FrameRate rate, bool vsync, SDL_Window* window,
       focus_counts_(focus_counts)
 {
     if (!configure_game_) throw std::invalid_argument("Host frame pacing needs the game's frame pacing entry");
+#if defined(__ANDROID__)
+    background_ = background_hz_ != 0 && menu_active_;
+#else
     background_ = background_hz_ != 0 && WindowInBackground(window_, focus_counts_);
+#endif
     Apply(WindowRefreshRate(window_));
     next_check_ = std::chrono::steady_clock::now() + std::chrono::seconds(1);
 }
@@ -44,7 +48,11 @@ void HostFramePacing::Update(std::chrono::steady_clock::time_point now)
 {
     if (background_hz_ != 0)
     {
+#if defined(__ANDROID__)
+        const bool background = menu_active_;
+#else
         const bool background = WindowInBackground(window_, focus_counts_);
+#endif
         if (background != background_)
         {
             background_ = background;
@@ -52,7 +60,11 @@ void HostFramePacing::Update(std::chrono::steady_clock::time_point now)
             Apply(display_hz_);
             if (before.interval_ns != pacing_.interval_ns || before.host_paced != pacing_.host_paced
                 || before.vsync_paces != pacing_.vsync_paces)
+#if defined(__ANDROID__)
+                Log(background ? "entered the menu" : "left the menu");
+#else
                 Log(background ? "the window is in the background" : "the window is back in front");
+#endif
         }
     }
     if (now < next_check_) return;
@@ -69,7 +81,11 @@ std::string HostFramePacing::Description() const
     const FrameRate held = rollback_cap_ ? CapFrameRate(rate_, kRollbackFrameRate, display_hz_) : rate_;
     const FrameRate rate = HeldRate(display_hz_);
     std::string text = DescribeFramePacing(rate, pacing_, display_hz_);
+#if defined(__ANDROID__)
+    if (rate != held) text += " while in the menu";
+#else
     if (rate != held) text += " while the window is in the background";
+#endif
     else if (rate != rate_) text += " in this network match with rollback";
     if (rate != rate_) text += " (" + FrameRateText(rate_) + " otherwise)";
     return text;
@@ -90,10 +106,30 @@ void HostFramePacing::Configure(FrameRate rate, bool vsync, int background_hz)
     rate_ = rate;
     vsync_ = vsync;
     background_hz_ = background_hz;
+#if defined(__ANDROID__)
+    background_ = background_hz_ != 0 && menu_active_;
+#else
     background_ = background_hz_ != 0 && WindowInBackground(window_, focus_counts_);
+#endif
     Apply(display_hz_ < 0.0 ? WindowRefreshRate(window_) : display_hz_);
     Log("changed in the settings");
 }
+
+#if defined(__ANDROID__)
+void HostFramePacing::SetMenuActive(bool active)
+{
+    if (active == menu_active_) return;
+    menu_active_ = active;
+    if (background_hz_ == 0) return;
+    if (active == background_) return;
+    background_ = active;
+    const FramePacing before = pacing_;
+    Apply(display_hz_ < 0.0 ? WindowRefreshRate(window_) : display_hz_);
+    if (before.interval_ns != pacing_.interval_ns || before.host_paced != pacing_.host_paced
+        || before.vsync_paces != pacing_.vsync_paces)
+        Log(active ? "entered the menu" : "left the menu");
+}
+#endif
 
 FrameRate HostFramePacing::HeldRate(double display_hz) const
 {

@@ -21,11 +21,7 @@ public class GameActivity extends org.libsdl.app.SDLActivity {
         } catch (Exception e) { android.util.Log.e("Recharged", "setup", e); }
         installPipelineCatalog();
         super.onCreate(state);
-        try {
-            android.view.WindowManager.LayoutParams lp = getWindow().getAttributes();
-            lp.preferredRefreshRate = 60.0f;
-            getWindow().setAttributes(lp);
-        } catch (Throwable ignored) {}
+        applyPreferredRefreshRate();
         setSurfaceReady(true);
         touchOverlay = new TouchControlsOverlay(this);
         addContentView(touchOverlay, new ViewGroup.LayoutParams(
@@ -33,6 +29,49 @@ public class GameActivity extends org.libsdl.app.SDLActivity {
         fpsOverlay = new FpsOverlayView(this);
         addContentView(fpsOverlay, new ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+    // Pilih Display.Mode >= 59 Hz (utamakan 60 Hz, jika tidak ada pakai terdekat >= 59 Hz seperti 90 Hz)
+    // agar Android/Pixel tidak turun ke 45 Hz yang membatasi FPS VSync.
+    private void applyPreferredRefreshRate() {
+        try {
+            android.view.Window window = getWindow();
+            android.view.WindowManager.LayoutParams lp = window.getAttributes();
+            android.view.Display display = getDisplay();
+            if (display != null) {
+                android.view.Display.Mode current = display.getMode();
+                android.view.Display.Mode best = null;
+                for (android.view.Display.Mode mode : display.getSupportedModes()) {
+                    if (current != null &&
+                        (mode.getPhysicalWidth() != current.getPhysicalWidth() ||
+                         mode.getPhysicalHeight() != current.getPhysicalHeight())) {
+                        continue;
+                    }
+                    float hz = mode.getRefreshRate();
+                    if (hz < 59.0f) continue;
+                    if (best == null) {
+                        best = mode;
+                    } else {
+                        float bestHz = best.getRefreshRate();
+                        boolean modeIs60 = Math.abs(hz - 60.0f) <= 1.0f;
+                        boolean bestIs60 = Math.abs(bestHz - 60.0f) <= 1.0f;
+                        if (modeIs60 && !bestIs60) {
+                            best = mode;
+                        } else if (modeIs60 == bestIs60 && hz < bestHz) {
+                            best = mode;
+                        }
+                    }
+                }
+                if (best != null) {
+                    lp.preferredDisplayModeId = best.getModeId();
+                    lp.preferredRefreshRate = best.getRefreshRate();
+                } else {
+                    lp.preferredRefreshRate = 60.0f;
+                }
+            } else {
+                lp.preferredRefreshRate = 60.0f;
+            }
+            window.setAttributes(lp);
+        } catch (Throwable ignored) {}
     }
     // Game membaca katalog shader sebagai file biasa, jadi disalin keluar dari APK.
     private void installPipelineCatalog() {
@@ -55,6 +94,7 @@ public class GameActivity extends org.libsdl.app.SDLActivity {
     }
     @Override protected void onResume() {
         super.onResume();
+        applyPreferredRefreshRate();
         setSurfaceReady(true);
         if (fpsOverlay != null) fpsOverlay.start();
     }

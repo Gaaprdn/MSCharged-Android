@@ -269,6 +269,13 @@ Settings Decode(const Values& values, bool builtin = false)
 #endif
     choice("display.antialiasing", s.antialiasing, {"off", "fxaa", "4x", "4x_fxaa", "4x_ssaa"});
     choice("display.resolution", s.resolution, {"window", "native", "560p", "720p", "920p", "1080p", "2x", "3x", "4x"});
+#if defined(__ANDROID__)
+    // Android uses modern sharp output (no TV flicker filter/border) and AA off;
+    // Resolusi is user-selectable and defaults to native.
+    s.picture = "sharp";
+    s.tv_border = false;
+    s.antialiasing = "off";
+#endif
     number("audio.master_volume", s.master_volume, 0, 100);
     for (std::size_t n = 0; n < kSoundGroups.size(); ++n)
         number((std::string("audio.") + kSoundGroups[n].key).c_str(), s.sound_volumes[n], 0, 100);

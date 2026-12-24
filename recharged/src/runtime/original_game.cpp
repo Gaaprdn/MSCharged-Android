@@ -1347,12 +1347,19 @@ const bool setWindowSize=true;
             // display.picture: host desktop presentation of the original XFB,
             // with display.antialiasing's FXAA, display.tv_border's TV frame
             // and a picture filling the window (stretched or wider view).
+#if defined(__ANDROID__)
+            mscharged::platform::ConfigureNativeVideoOutputHardware(settings,
+                mscharged::platform::NativeDesktopPicture::Sharp,
+                mscharged::FindAntialiasing(launch.settings.antialiasing).fxaa,
+                false, fill);
+#else
             mscharged::platform::ConfigureNativeVideoOutputHardware(settings,
                 launch.settings.picture=="sharp" ? mscharged::platform::NativeDesktopPicture::Sharp
                 : launch.settings.picture=="clean" ? mscharged::platform::NativeDesktopPicture::Clean
                                                    : mscharged::platform::NativeDesktopPicture::Signal,
                 mscharged::FindAntialiasing(launch.settings.antialiasing).fxaa,
                 launch.settings.tv_border, fill);
+#endif
             // Arm source-owned recording before original constructors/commands.
             // This mode never uses diagnostic aurora_begin/end_frame.
             aurora_configure_native_gx_hardware();
@@ -1927,7 +1934,11 @@ const bool setWindowSize=true;
                 line+=framePacing->Description();
             }
             if(framePacing && backgroundHz)
+#if defined(__ANDROID__)
+                line+="; "+std::to_string(backgroundHz)+" FPS at most in the menu (540p)";
+#else
                 line+="; "+std::to_string(backgroundHz)+" FPS at most in the background";
+#endif
             mscharged::platform::SessionLogLine(line);
             std::fprintf(stderr,"%s\n",line.c_str());
         }
@@ -2330,6 +2341,7 @@ const bool setWindowSize=true;
         // Dynamic resolution (DRS): the size drawn now, and the frame-time history.
         std::string activeRenderResolution=renderResolution;
         bool drsSteppedDown=false;
+        bool menuResActive=false;
         int drsHeavyFrames=0,drsSmoothFrames=0;
         unsigned drsLastFrame=0;
         std::chrono::steady_clock::time_point drsLastTime{},drsCooldownUntil{};
@@ -3401,6 +3413,11 @@ const bool setWindowSize=true;
         auto showPicture=[&] {
             if(!nativeSend) return;
             const auto& picture=launch.settings.picture;
+#if defined(__ANDROID__)
+            mscharged::platform::SetNativeVideoOutputPicture(
+                mscharged::platform::NativeDesktopPicture::Sharp,false);
+            mscharged::platform::SessionLogLine("Display: picture sharp (Settings)");
+#else
             mscharged::platform::SetNativeVideoOutputPicture(
                 picture=="sharp" ? mscharged::platform::NativeDesktopPicture::Sharp
                 : picture=="clean" ? mscharged::platform::NativeDesktopPicture::Clean
@@ -3408,6 +3425,7 @@ const bool setWindowSize=true;
                 launch.settings.tv_border);
             mscharged::platform::SessionLogLine("Display: picture "+picture+(launch.settings.tv_border
                 ? ", TV border" : "")+" (Settings)");
+#endif
         };
         // The GAMEPAD pages: by gamepad, the profiles last offered
         // (Settings::PadProfileAt indices), which a choice refers to, and
@@ -4136,8 +4154,11 @@ const bool setWindowSize=true;
                     drsSteppedDown=false;
                     drsHeavyFrames=0;
                     drsSmoothFrames=0;
-#endif
+                    if(!menuResActive)
+                        VISetFrameBufferScale(mscharged::RenderScale(renderResolution));
+#else
                     VISetFrameBufferScale(mscharged::RenderScale(renderResolution));
+#endif
                     mscharged::platform::SessionLogLine("Display: 3D resolution "+renderResolution+" (Settings)");
                     launch.settings.resolution=renderResolution;
                     save=[value=renderResolution](mscharged::Settings& s) { s.resolution=value; };
@@ -7372,81 +7393,110 @@ const bool setWindowSize=true;
 #endif
                 }
 #if defined(__ANDROID__) && defined(MSCHARGED_HAS_GAME_OVERLAY)
+                bool menuActive = hostMenus && hostMenus->IsShown();
+                bool isCutscene = false;
+                if(!menuActive && presenceSnapshot) {
+                    ChargedPresenceSnapshot snap{};
+                    if(presenceSnapshot(&snap,sizeof snap) && snap.scene_count>0) {
+                        menuActive=!(snap.in_match && snap.mode!=2 && !snap.match_menu);
+                        if(!menuActive) {
+                            // GS_KICKOFF(1), GS_GAMEPLAY(5), GS_OVERTIME(6) = gameplay aktif;
+                            // state lain (intro, selebrasi gol, end-game, dll.) = cutscene/selebrasi.
+                            const int gs=snap.game_state;
+                            isCutscene=(gs!=1 && gs!=5 && gs!=6);
+                        }
+                    }
+                }
                 mscharged::ui::android_bridge::SetMenuOpen(hostMenus && hostMenus->IsShown());
+                if(framePacing) framePacing->SetMenuActive(menuActive);
                 if(const int preset=mscharged::ui::android_bridge::TakeGraphicsPreset(); preset>=0) {
                     const bool perf=(preset<=1);
                     launch.settings.performance_mode=perf;
                     if(configureGraphicsLevel) configureGraphicsLevel(preset);
                     else if(configurePerformanceMode) configurePerformanceMode(perf);
-                    if(preset==3) {
-                        if(launch.settings.picture!="soft") modernPicture=launch.settings.picture;
-                        launch.settings.picture="soft";
-                    } else {
-                        launch.settings.picture=modernPicture=(preset==0 ? "clean" : "sharp");
-                    }
+                    launch.settings.picture=modernPicture="sharp";
+                    launch.settings.tv_border=false;
                     showPicture();
                     mscharged::platform::SessionLogLine("Display: Grafik preset "+std::to_string(preset)
                         +" (crowd="+(perf ? "off" : "on")
                         +", effects="+(preset<=2 ? "off" : "on")
                         +", picture="+launch.settings.picture+")");
                 }
-                if(nativeSend && frames!=drsLastFrame) {
-                    if(!mscharged::ui::android_bridge::IsDrsEnabled()) {
-                        if(drsSteppedDown) {
+                if(nativeSend && menuActive!=menuResActive) {
+                    menuResActive=menuActive;
+                    drsHeavyFrames=0;
+                    drsSmoothFrames=0;
+                    drsLastTime={};
+                    if(menuResActive) {
+                        VISetFrameBufferScale(mscharged::RenderScale("540p"));
+                        mscharged::platform::SessionLogLine("Display: menu resolution 540p");
+                    } else {
+                        VISetFrameBufferScale(mscharged::RenderScale(activeRenderResolution));
+                        mscharged::platform::SessionLogLine("Display: match resolution "+activeRenderResolution);
+                    }
+                }
+                if(nativeSend && !menuResActive && frames!=drsLastFrame) {
+                    static constexpr std::array<std::string_view,6> kLadder{
+                        "native","560p","720p","920p","1080p","window"};
+                    constexpr int kCutsceneMaxIdx=2; // "720p"
+                    if(!isCutscene) {
+                        if(drsSteppedDown || activeRenderResolution!=renderResolution) {
                             activeRenderResolution=renderResolution;
                             VISetFrameBufferScale(mscharged::RenderScale(activeRenderResolution));
                             drsSteppedDown=false;
+                            mscharged::platform::SessionLogLine("Display: gameplay resolution -> "+activeRenderResolution);
                         }
                         drsHeavyFrames=0;
                         drsSmoothFrames=0;
-                    } else if(drsLastTime!=std::chrono::steady_clock::time_point{}) {
-                        const float frameMs=std::chrono::duration<float,std::milli>(now-drsLastTime).count();
-                        if(frameMs>0.0f && frameMs<250.0f) {
-                            if(frameMs>20.5f) {
-                                ++drsHeavyFrames;
-                                drsSmoothFrames=0;
-                                if(drsHeavyFrames>=8 && now>=drsCooldownUntil) {
-                                    static constexpr std::array<std::string_view,6> kLadder{
-                                        "native","560p","720p","920p","1080p","window"};
-                                    int idx=-1;
-                                    for(int i=0;i<int(kLadder.size());++i)
-                                        if(kLadder[i]==activeRenderResolution) { idx=i; break; }
-                                    if(idx>0) {
-                                        activeRenderResolution=std::string(kLadder[idx-1]);
+                    } else {
+                        int activeIdx=-1,userIdx=-1;
+                        for(int i=0;i<int(kLadder.size());++i) {
+                            if(kLadder[i]==activeRenderResolution) activeIdx=i;
+                            if(kLadder[i]==renderResolution) userIdx=i;
+                        }
+                        const int topIdx=(userIdx>=0) ? std::min(userIdx,kCutsceneMaxIdx) : kCutsceneMaxIdx;
+                        if(activeIdx>topIdx) {
+                            activeRenderResolution=std::string(kLadder[topIdx]);
+                            VISetFrameBufferScale(mscharged::RenderScale(activeRenderResolution));
+                            drsSteppedDown=true;
+                            drsHeavyFrames=0;
+                            drsSmoothFrames=0;
+                            drsCooldownUntil=now+std::chrono::milliseconds(1000);
+                            mscharged::platform::SessionLogLine(
+                                "Display: cutscene DRS cap -> "+activeRenderResolution);
+                        } else if(drsLastTime!=std::chrono::steady_clock::time_point{}) {
+                            const float frameMs=std::chrono::duration<float,std::milli>(now-drsLastTime).count();
+                            if(frameMs>0.0f && frameMs<250.0f) {
+                                if(frameMs>20.5f) {
+                                    ++drsHeavyFrames;
+                                    drsSmoothFrames=0;
+                                    if(drsHeavyFrames>=8 && now>=drsCooldownUntil && activeIdx>0) {
+                                        activeRenderResolution=std::string(kLadder[activeIdx-1]);
                                         VISetFrameBufferScale(mscharged::RenderScale(activeRenderResolution));
                                         drsSteppedDown=true;
                                         drsHeavyFrames=0;
                                         drsCooldownUntil=now+std::chrono::milliseconds(2000);
                                         mscharged::platform::SessionLogLine(
-                                            "Display: DRS down "+renderResolution+" -> "+activeRenderResolution);
+                                            "Display: cutscene DRS down -> "+activeRenderResolution);
                                         drsSmoothFrames=0;
                                     }
-                                }
-                            } else if(frameMs<17.5f) {
-                                ++drsSmoothFrames;
-                                drsHeavyFrames=0;
-                                if(drsSteppedDown && drsSmoothFrames>=180 && now>=drsCooldownUntil) {
-                                    // One level back up at a time, to the chosen size.
-                                    static constexpr std::array<std::string_view,6> kLadder{
-                                        "native","560p","720p","920p","1080p","window"};
-                                    int idx=-1,top=-1;
-                                    for(int i=0;i<int(kLadder.size());++i) {
-                                        if(kLadder[i]==activeRenderResolution) idx=i;
-                                        if(kLadder[i]==renderResolution) top=i;
-                                    }
-                                    if(idx>=0 && idx<top) {
-                                        activeRenderResolution=std::string(kLadder[idx+1]);
+                                } else if(frameMs<17.5f) {
+                                    ++drsSmoothFrames;
+                                    drsHeavyFrames=0;
+                                    if(drsSteppedDown && drsSmoothFrames>=180 && now>=drsCooldownUntil
+                                       && activeIdx>=0 && activeIdx<topIdx) {
+                                        activeRenderResolution=std::string(kLadder[activeIdx+1]);
                                         VISetFrameBufferScale(mscharged::RenderScale(activeRenderResolution));
                                         mscharged::platform::SessionLogLine(
-                                            "Display: DRS restore -> "+activeRenderResolution);
+                                            "Display: cutscene DRS restore -> "+activeRenderResolution);
+                                        drsSteppedDown=(activeIdx+1<topIdx) || (topIdx<userIdx);
+                                        drsSmoothFrames=0;
+                                        drsCooldownUntil=now+std::chrono::milliseconds(5000);
                                     }
-                                    drsSteppedDown=idx>=0 && idx+1<top;
+                                } else {
+                                    if(drsHeavyFrames>0) --drsHeavyFrames;
                                     drsSmoothFrames=0;
-                                    drsCooldownUntil=now+std::chrono::milliseconds(5000);
                                 }
-                            } else {
-                                if(drsHeavyFrames>0) --drsHeavyFrames;
-                                drsSmoothFrames=0;
                             }
                         }
                     }

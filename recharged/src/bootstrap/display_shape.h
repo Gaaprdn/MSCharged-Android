@@ -111,6 +111,7 @@ inline constexpr std::array<std::string_view, 5> kRenderResolutions{"native", "2
 inline float RenderScale(std::string_view resolution)
 {
     if (resolution == "window") return 0.0f;
+    if (resolution == "540p") return 540.0f / float(kNativeRenderHeight);
     if (resolution == "560p") return 560.0f / float(kNativeRenderHeight);
     if (resolution == "720p") return 720.0f / float(kNativeRenderHeight);
     if (resolution == "920p") return 920.0f / float(kNativeRenderHeight);

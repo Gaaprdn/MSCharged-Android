@@ -95,7 +95,7 @@ struct Settings
     // the game module skips purely decorative work (crowd, world NPCs, ambient
     // effects, bloom, heat distortion, depth of field, stadium shadow volumes);
     // the 3D render size stays as chosen.
-#if defined(__SWITCH__) || defined(__ANDROID__)
+#if defined(__SWITCH__)
     bool performance_mode = true;
 #else
     bool performance_mode = false;
