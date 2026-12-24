@@ -226,6 +226,56 @@ void DrawDisplay(const PageModel& model, List& list, PageActions& actions)
                                           T("menus.display.zoom_level_about")))
             actions.zoom = *zoom;
     }
+    list.Caption("TAMPILAN (PRDN)");
+    list.Note("Original = bawaan game, Native = sesuai spek device.");
+    {
+        static const std::vector<std::string> kResOptions{
+            "Original (480p)", "540p", "640p", "720p", "960p (2x)", "1080p", "1440p", "Native"};
+        static int resIdx = 0;
+        if (const auto picked = list.Choice("Resolusi", kResOptions, resIdx,
+                                            "Original = 480p bawaan Wii, Native = resolusi layar device."))
+        {
+            resIdx = *picked;
+            if (!settings.resolutions.empty())
+            {
+                const int mapped = std::clamp(resIdx, 0, int(settings.resolutions.size()) - 1);
+                actions.setting = GameSettingChange{GameSetting::Resolution, mapped};
+            }
+        }
+    }
+    {
+        static const std::vector<std::string> kGraphicsOptions{"Low", "Medium", "Original", "Max"};
+        static int gfxIdx = 2;
+        if (const auto picked = list.Choice("Grafik", kGraphicsOptions, gfxIdx,
+                                            "Low = performa ringan, Original = bawaan game, Max = tajam penuh."))
+        {
+            gfxIdx = *picked;
+            if (gfxIdx == 0)
+                actions.setting = GameSettingChange{GameSetting::PerformanceMode, 1};
+            else if (gfxIdx == 1)
+                actions.setting = GameSettingChange{GameSetting::Upscaling, 0};
+            else if (gfxIdx == 2)
+                actions.setting = GameSettingChange{GameSetting::PictureStyle, 1};
+            else
+                actions.setting = GameSettingChange{GameSetting::Upscaling, 1};
+        }
+    }
+    {
+        static const std::vector<std::string> kRatioOptions{"Original", "4:3", "16:9", "18:9", "Native"};
+        static int ratioIdx = 0;
+        if (const auto picked = list.Choice("Ratio", kRatioOptions, ratioIdx,
+                                            "Original = rasio bawaan game, Native = penuh sesuai layar device."))
+        {
+            ratioIdx = *picked;
+            if (settings.pictures.size() > 1)
+            {
+                const int mapped = (ratioIdx == 0 || ratioIdx == 1) ? 0
+                    : (ratioIdx == 4) ? std::min(1, int(settings.pictures.size()) - 1)
+                    : std::min(2, int(settings.pictures.size()) - 1);
+                actions.setting = GameSettingChange{GameSetting::Picture, mapped};
+            }
+        }
+    }
     list.Caption(T("menus.display.window"));
     SettingSwitch(list, actions, T("menus.display.fullscreen"), settings.fullscreen, GameSetting::Fullscreen);
     if (settings.pictures.size() > 1)

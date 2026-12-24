@@ -9,6 +9,7 @@
 #if defined(MSCHARGED_HAS_GAME_OVERLAY)
 #include "overlay/flags.h"
 #include "runtime/host_menus.h"
+#include "ui/panel_font.h"
 #endif
 
 #include <aurora/imgui.h>
@@ -323,18 +324,28 @@ void HostOverlay::BuildFonts(float size, float menuScale)
         resultsNumber_ = add(std::round(MessageFontSize(size) * kResultsNumberScale));
         resultsScore_ = add(std::round(MessageFontSize(size) * kResultsScoreScale));
 #if defined(MSCHARGED_HAS_GAME_OVERLAY)
-        // Recharged's menus' (when there are any), at the size they draw
-        // them (a lit plate's a little larger than the rest).
+        // Use embedded Roboto Condensed Bold (from Street2-Android) so menu text
+        // is always crisp on Android and never falls back to ImGui's pixel font.
         menuFonts_ = {};
         if (menuScale > 0.0f) {
-            // Arial Bold is bold itself; without it the overlay's font, emboldened.
-            auto& face = menuFontData_.empty() ? fontData_ : menuFontData_;
-            if (!menuFontData_.empty()) config.FontBuilderFlags = ImGuiFreeTypeBuilderFlags_LightHinting;
-            menuFonts_.title = addFace(face, std::round(ui::kTitleSize * menuScale));
-            menuFonts_.plate = addFace(face, std::round(ui::kPlateSize * ui::kLitPlateScale * menuScale));
-            menuFonts_.name = addFace(face, std::round(ui::kNameSize * menuScale));
-            menuFonts_.row = addFace(face, std::round(ui::kRowSize * menuScale));
-            menuFonts_.small = addFace(face, std::round(ui::kSmallSize * menuScale));
+            const auto addPanelFace = [&](float pixels) {
+                ImFontConfig pc;
+                pc.FontDataOwnedByAtlas = false;
+                pc.FontBuilderFlags = ImGuiFreeTypeBuilderFlags_LightHinting;
+                pc.OversampleH = 2;
+                pc.OversampleV = 2;
+                pc.SizePixels = pixels;
+                ImFont* font = io.Fonts->AddFontFromMemoryTTF(
+                    const_cast<unsigned char*>(kPanelFontData), static_cast<int>(kPanelFontSize),
+                    pixels, &pc, kTextGlyphs);
+                if (font) launcher::MergeNameGlyphs(*io.Fonts, pixels);
+                return font;
+            };
+            menuFonts_.title = addPanelFace(std::round(ui::kTitleSize * menuScale));
+            menuFonts_.plate = addPanelFace(std::round(ui::kPlateSize * ui::kLitPlateScale * menuScale));
+            menuFonts_.name = addPanelFace(std::round(ui::kNameSize * menuScale));
+            menuFonts_.row = addPanelFace(std::round(ui::kRowSize * menuScale));
+            menuFonts_.small = addPanelFace(std::round(ui::kSmallSize * menuScale));
         }
 #endif
         if (io.Fonts->Build() || (fontData_.empty() && menuFontData_.empty())) break;

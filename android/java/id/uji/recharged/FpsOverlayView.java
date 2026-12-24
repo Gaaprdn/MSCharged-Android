@@ -5,7 +5,6 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.graphics.Canvas;
-import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
@@ -14,7 +13,11 @@ import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.os.BatteryManager;
 import android.os.Handler;
+import android.os.HandlerThread;
 import android.os.Looper;
+import android.os.SystemClock;
+import android.system.Os;
+import android.system.OsConstants;
 import android.view.Choreographer;
 import android.view.MotionEvent;
 import android.view.View;
@@ -24,9 +27,12 @@ import java.io.BufferedReader;
 import java.io.FileReader;
 
 // Overlay performa/FPS dengan 2 pilihan tampilan: SIMPLE dan MARIO (plus OFF).
-// - Tap singkat pada bar: ganti cepat antara SIMPLE <-> MARIO.
-// - Tahan lama (long-press): pilih mode (Simple / Mario / Off) lewat dialog.
-// - Geser (drag): pindahkan posisi bar di layar (posisi disimpan otomatis).
+// - FPS dihitung via Choreographer pada main thread (dimulai saat attach & resume).
+// - CPU, GPU, TEMP dibaca di background HandlerThread agar tidak memblok UI.
+// - Fallback aman untuk Android 8–15 (SELinux membatasi /proc/stat & sebagian sysfs):
+//   * CPU: /proc/stat -> /proc/self/stat (pakai _SC_CLK_TCK & _SC_NPROCESSORS_CONF asli) -> rasio cpufreq.
+//   * GPU: kgsl gpu_busy_percentage -> kgsl gpubusy -> Mali/MediaTek sysfs -> estimasi frame load.
+//   * TEMP: thermal zone CPU/GPU -> suhu baterai (selalu tersedia).
 public final class FpsOverlayView extends View implements Choreographer.FrameCallback {
     public static final int STYLE_OFF = 0;
     public static final int STYLE_SIMPLE = 1;
@@ -40,30 +46,55 @@ public final class FpsOverlayView extends View implements Choreographer.FrameCal
     private static final long STATS_INTERVAL_MS = 1000L;
     private static final long LONG_PRESS_MS = 550L;
 
+    private static final String[] GPU_PATHS = {
+            "/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage",
+            "/sys/class/kgsl/kgsl-3d0/gpubusy",
+            "/sys/kernel/ged/hal/gpu_utilization",
+            "/sys/class/misc/mali0/device/utilization",
+            "/sys/module/mali_kbase/parameters/utilization",
+            "/sys/devices/platform/13040000.mali/utilization",
+            "/sys/devices/platform/13000000.mali/utilization",
+    };
+
     private final SharedPreferences prefs;
     private int style;
-    private float posX = -1f, posY = -1f; // fraksi relatif layar (0..1)
+    private float posX = -1f, posY = -1f;
     private float barW, barH, barLeft, barTop;
 
-    private boolean running;
-    private int frameCount;
-    private long lastFpsNs;
-    private int fpsValue = 60;
-    private int tempC = -1;
-    private int gpuPct = -1;
-    private int cpuPct = -1;
+    private volatile boolean running;
+    private volatile int fpsValue = 60;
+    private volatile int tempC = -1;
+    private volatile int gpuPct = -1;
+    private volatile int cpuPct = -1;
+    private volatile int frameLoadPct = 0;
     private String resLabel = "FHD+";
 
-    private long prevCpuTotal = -1, prevCpuIdle = -1;
-    private long prevProcTicks = -1, prevWallMs = -1;
+    private int frameCount;
+    private long lastFpsNs;
+    private long prevFrameNs;
+    private long accumFrameDeltaNs;
+    private int accumFrameSamples;
 
-    private final Handler handler = new Handler(Looper.getMainLooper());
+    private long prevSysTotal = -1, prevSysBusy = -1;
+    private long prevProcTicks = -1, prevProcWallMs = -1;
+    private boolean sysCpuProbed, sysCpuReadable;
+    private int gpuPathIndex = -2; // -2 belum dicoba, -1 tidak ada yg terbaca
+    private long clkTck = 100L;
+    private int numCores = 1;
+    private int[] cpuMaxKhz;
+    private boolean cpuFreqProbed, cpuFreqReadable;
+
+    private HandlerThread bgThread;
+    private Handler bgHandler;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final Runnable statsTask = new Runnable() {
         @Override public void run() {
             if (!running) return;
-            readStats();
-            invalidate();
-            handler.postDelayed(this, STATS_INTERVAL_MS);
+            sampleStats();
+            postInvalidate();
+            if (bgHandler != null && running) {
+                bgHandler.postDelayed(this, STATS_INTERVAL_MS);
+            }
         }
     };
 
@@ -90,6 +121,15 @@ public final class FpsOverlayView extends View implements Choreographer.FrameCal
         posX = prefs.getFloat(KEY_POS_X, -1f);
         posY = prefs.getFloat(KEY_POS_Y, -1f);
 
+        try {
+            long t = Os.sysconf(OsConstants._SC_CLK_TCK);
+            if (t > 0) clkTck = t;
+            long c = Os.sysconf(OsConstants._SC_NPROCESSORS_CONF);
+            if (c > 0) numCores = (int) Math.max(1L, Math.min(32L, c));
+        } catch (Throwable ignored) {
+            numCores = Math.max(1, Runtime.getRuntime().availableProcessors());
+        }
+
         bold = loadFont(ctx, "fonts/Roboto-Bold.ttf", Typeface.DEFAULT_BOLD);
         heavy = loadFont(ctx, "fonts/RobotoCondensed-Bold.ttf", bold);
 
@@ -110,38 +150,95 @@ public final class FpsOverlayView extends View implements Choreographer.FrameCal
         invalidate();
     }
 
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        start();
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        stop();
+        super.onDetachedFromWindow();
+    }
+
     public void start() {
         if (running) return;
         running = true;
-        lastFpsNs = System.nanoTime();
+        lastFpsNs = 0L;
+        prevFrameNs = 0L;
         frameCount = 0;
-        Choreographer.getInstance().postFrameCallback(this);
-        handler.post(statsTask);
+        accumFrameDeltaNs = 0L;
+        accumFrameSamples = 0;
+
+        mainHandler.post(() -> {
+            if (!running) return;
+            Choreographer.getInstance().removeFrameCallback(this);
+            Choreographer.getInstance().postFrameCallback(this);
+        });
+
+        if (bgThread == null || !bgThread.isAlive()) {
+            bgThread = new HandlerThread("MSChargedStats");
+            bgThread.start();
+            bgHandler = new Handler(bgThread.getLooper());
+        }
+        bgHandler.removeCallbacks(statsTask);
+        // Ambil sampel awal cepat, lalu sampel kedua 300ms kemudian agar CPU langsung terisi (tidak lama di "--")
+        bgHandler.post(() -> {
+            if (!running) return;
+            sampleStats();
+            postInvalidate();
+            if (bgHandler != null && running) bgHandler.postDelayed(statsTask, 300L);
+        });
     }
 
     public void stop() {
         running = false;
-        handler.removeCallbacks(statsTask);
-        handler.removeCallbacks(longPressTask);
-        Choreographer.getInstance().removeFrameCallback(this);
+        mainHandler.removeCallbacks(longPressTask);
+        try {
+            Choreographer.getInstance().removeFrameCallback(this);
+        } catch (Throwable ignored) {}
+        if (bgHandler != null) {
+            bgHandler.removeCallbacks(statsTask);
+        }
+        if (bgThread != null) {
+            bgThread.quitSafely();
+            bgThread = null;
+            bgHandler = null;
+        }
     }
 
     @Override public void doFrame(long frameTimeNanos) {
         if (!running) return;
-        frameCount++;
-        long dt = frameTimeNanos - lastFpsNs;
-        if (dt >= 500_000_000L) {
-            fpsValue = Math.max(0, Math.min(240, Math.round(frameCount * 1_000_000_000f / dt)));
-            frameCount = 0;
+        if (lastFpsNs == 0L) {
             lastFpsNs = frameTimeNanos;
-            if (style != STYLE_OFF) invalidate();
+            prevFrameNs = frameTimeNanos;
+        } else {
+            long frameDt = frameTimeNanos - prevFrameNs;
+            prevFrameNs = frameTimeNanos;
+            if (frameDt > 0 && frameDt < 200_000_000L) {
+                accumFrameDeltaNs += frameDt;
+                accumFrameSamples++;
+            }
+            frameCount++;
+            long dt = frameTimeNanos - lastFpsNs;
+            if (dt >= 500_000_000L) {
+                fpsValue = Math.max(0, Math.min(240, Math.round(frameCount * 1_000_000_000f / dt)));
+                if (accumFrameSamples > 0) {
+                    float avgMs = (accumFrameDeltaNs / (float) accumFrameSamples) / 1_000_000f;
+                    // Perkiraan beban render terhadap target 60Hz (16.67ms) sebagai fallback GPU bila sysfs dikunci.
+                    frameLoadPct = Math.max(5, Math.min(99, Math.round(avgMs / 16.67f * 65f)));
+                }
+                frameCount = 0;
+                accumFrameDeltaNs = 0L;
+                accumFrameSamples = 0;
+                lastFpsNs = frameTimeNanos;
+                if (style != STYLE_OFF) invalidate();
+            }
         }
         Choreographer.getInstance().postFrameCallback(this);
     }
 
     @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
-        // Proporsional terhadap tinggi layar landscape (~7.2% tinggi layar, lebar ~6.8x tinggi).
         barH = Math.max(42f, h * 0.082f);
         barW = Math.min(w * 0.62f, barH * 6.95f);
         layoutBar(w, h);
@@ -176,18 +273,18 @@ public final class FpsOverlayView extends View implements Choreographer.FrameCal
                 startTop = barTop;
                 dragging = false;
                 longPressFired = false;
-                handler.removeCallbacks(longPressTask);
-                handler.postDelayed(longPressTask, LONG_PRESS_MS);
+                mainHandler.removeCallbacks(longPressTask);
+                mainHandler.postDelayed(longPressTask, LONG_PRESS_MS);
                 return true;
             }
-            return false; // biarkan sentuhan di luar bar lewat ke TouchControlsOverlay / game
+            return false;
         }
         if (action == MotionEvent.ACTION_MOVE) {
             float dx = e.getRawX() - downRawX;
             float dy = e.getRawY() - downRawY;
             if (!dragging && Math.hypot(dx, dy) > 14f) {
                 dragging = true;
-                handler.removeCallbacks(longPressTask);
+                mainHandler.removeCallbacks(longPressTask);
             }
             if (dragging) {
                 barLeft = startLeft + dx;
@@ -198,7 +295,7 @@ public final class FpsOverlayView extends View implements Choreographer.FrameCal
             return true;
         }
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-            handler.removeCallbacks(longPressTask);
+            mainHandler.removeCallbacks(longPressTask);
             if (dragging) {
                 float denomW = Math.max(1f, getWidth() - barW);
                 float denomH = Math.max(1f, getHeight() - barH);
@@ -242,12 +339,10 @@ public final class FpsOverlayView extends View implements Choreographer.FrameCal
         c.restore();
     }
 
-    // ---- Tampilan 1: SIMPLE (gelap minimalis, divider vertikal, badge PRDN TEAM kiri)
     private void drawSimple(Canvas c, float w, float h) {
         float r = h * 0.28f;
         rect.set(0, 0, w, h);
 
-        // Background gelap lembut dengan border tipis terang
         paint.setShader(new LinearGradient(0, 0, 0, h, 0xEC2B3038, 0xEC181B20, Shader.TileMode.CLAMP));
         paint.setStyle(Paint.Style.FILL);
         c.drawRoundRect(rect, r, r, paint);
@@ -257,7 +352,6 @@ public final class FpsOverlayView extends View implements Choreographer.FrameCal
         strokePaint.setStrokeWidth(Math.max(1.5f, h * 0.025f));
         c.drawRoundRect(rect, r, r, strokePaint);
 
-        // Badge kiri PRDN TEAM
         float badgePad = h * 0.08f;
         float badgeW = w * 0.175f;
         rect.set(badgePad, badgePad, badgePad + badgeW, h - badgePad);
@@ -281,14 +375,15 @@ public final class FpsOverlayView extends View implements Choreographer.FrameCal
         c.drawText("TEAM", bcx, bcy + h * 0.23f, textPaint);
         c.restore();
 
-        // 5 kolom metrik
         String[] labels = {"FPS", "RES", "TEMP", "GPU", "CPU"};
+        int g = gpuPct >= 0 ? gpuPct : frameLoadPct;
+        int cp = cpuPct >= 0 ? cpuPct : 0;
         String[] vals = {
                 String.valueOf(fpsValue),
                 resLabel,
                 tempC >= 0 ? (tempC + "°C") : "--",
-                gpuPct >= 0 ? (gpuPct + "%") : "--",
-                cpuPct >= 0 ? (cpuPct + "%") : "--"
+                g + "%",
+                cp + "%"
         };
         int[] colors = {0xFF55DAE6, 0xFFD68DFF, 0xFFFF784E, 0xFF66B2FF, 0xFFFFD447};
 
@@ -313,19 +408,16 @@ public final class FpsOverlayView extends View implements Choreographer.FrameCal
         }
     }
 
-    // ---- Tampilan 2: MARIO (panel miring warna-warni, pembatas emas berpaku, batu bata & pipa hijau)
     private void drawMario(Canvas c, float w, float h) {
         float r = h * 0.28f;
         float skew = h * 0.22f;
 
-        // Klip seluruh bar dalam bentuk pill membulat
         c.save();
         path.reset();
         rect.set(0, 0, w, h);
         path.addRoundRect(rect, r, r, Path.Direction.CW);
         c.clipPath(path);
 
-        // Background dasar bata coklat gelap
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(0xFF7A3818);
         c.drawRect(0, 0, w, h, paint);
@@ -334,22 +426,23 @@ public final class FpsOverlayView extends View implements Choreographer.FrameCal
         float panelsStart = badgeW;
         float panelW = (w - panelsStart) / 5f;
 
-        // 5 panel miring warna-warni
         int[][] grads = {
-                {0xFF21A687, 0xFF0E6853}, // FPS: emerald teal
-                {0xFF9342CE, 0xFF5D1D8D}, // RES: purple
-                {0xFFE53E29, 0xFFA41A10}, // TEMP: red
-                {0xFF1F7ED9, 0xFF104B94}, // GPU: blue
-                {0xFFF5BC22, 0xFFC68908}, // CPU: gold yellow
+                {0xFF21A687, 0xFF0E6853},
+                {0xFF9342CE, 0xFF5D1D8D},
+                {0xFFE53E29, 0xFFA41A10},
+                {0xFF1F7ED9, 0xFF104B94},
+                {0xFFF5BC22, 0xFFC68908},
         };
         int[] valColors = {0xFF58F2EC, 0xFFF0BCFF, 0xFFFFB24A, 0xFF7CC8FF, 0xFFFFEA66};
         String[] labels = {"FPS", "RES", "TEMP", "GPU", "CPU"};
+        int g = gpuPct >= 0 ? gpuPct : frameLoadPct;
+        int cp = cpuPct >= 0 ? cpuPct : 0;
         String[] vals = {
                 String.valueOf(fpsValue),
                 resLabel,
                 tempC >= 0 ? (tempC + "°C") : "--",
-                gpuPct >= 0 ? (gpuPct + "%") : "--",
-                cpuPct >= 0 ? (cpuPct + "%") : "--"
+                g + "%",
+                cp + "%"
         };
 
         for (int i = 0; i < 5; i++) {
@@ -366,22 +459,18 @@ public final class FpsOverlayView extends View implements Choreographer.FrameCal
             c.drawPath(path, paint);
             paint.setShader(null);
 
-            // Ikon kecil khas Mario di tiap panel
             drawPanelAccent(c, i, x0, panelW, h);
 
             float cx = x0 + panelW * 0.5f;
-            // Label atas dengan bayangan hitam tipis
             textPaint.setTypeface(bold);
             textPaint.setTextSize(h * 0.21f);
             drawOutlinedText(c, labels[i], cx, h * 0.36f, 0xFFFFFFFF, 0xFF1A1A1A, Math.max(2f, h * 0.045f));
 
-            // Nilai utama besar dengan outline hitam agar sangat jelas
             textPaint.setTypeface(heavy);
             textPaint.setTextSize(h * 0.37f);
             drawOutlinedText(c, vals[i], cx, h * 0.79f, valColors[i], 0xFF161616, Math.max(2.5f, h * 0.055f));
         }
 
-        // Garis pembatas emas diagonal berpaku di antara panel
         float barThick = Math.max(3.5f, h * 0.075f);
         for (int i = 0; i < 5; i++) {
             float x = panelsStart + i * panelW;
@@ -396,13 +485,11 @@ public final class FpsOverlayView extends View implements Choreographer.FrameCal
             strokePaint.setColor(0xFF704200);
             strokePaint.setStrokeWidth(1.2f);
             c.drawPath(path, strokePaint);
-            // Paku kecil (rivets)
             paint.setColor(0xFF9E6200);
             c.drawCircle(x + skew * 0.32f, h * 0.16f, barThick * 0.22f, paint);
             c.drawCircle(x - skew * 0.32f, h * 0.84f, barThick * 0.22f, paint);
         }
 
-        // Strip batu bata tipis di atas dan bawah untuk sentuhan Mario
         float brickH = h * 0.085f;
         paint.setColor(0xFFB55024);
         c.drawRect(0, 0, w, brickH, paint);
@@ -413,13 +500,11 @@ public final class FpsOverlayView extends View implements Choreographer.FrameCal
             c.drawRect(bx + h * 0.12f, h - brickH, bx + h * 0.12f + 1.5f, h, paint);
         }
 
-        // Badge kiri PRDN TEAM (langit biru + bukit hijau + bingkai emas)
         float pad = h * 0.09f;
         rect.set(pad, pad, badgeW - pad * 0.7f, h - pad);
         paint.setShader(new LinearGradient(0, pad, 0, h - pad, 0xFF66C8FF, 0xFFD2F3FF, Shader.TileMode.CLAMP));
         c.drawRoundRect(rect, h * 0.18f, h * 0.18f, paint);
         paint.setShader(null);
-        // Bukit hijau kecil di bawah badge
         paint.setColor(0xFF39B54A);
         c.drawCircle(rect.left + rect.width() * 0.26f, rect.bottom + h * 0.04f, h * 0.25f, paint);
         c.drawCircle(rect.right - rect.width() * 0.22f, rect.bottom + h * 0.08f, h * 0.28f, paint);
@@ -440,7 +525,6 @@ public final class FpsOverlayView extends View implements Choreographer.FrameCal
 
         c.restore();
 
-        // Border emas luar mengelilingi pill
         rect.set(0, 0, w, h);
         strokePaint.setColor(0xFFF6C642);
         strokePaint.setStrokeWidth(Math.max(2f, h * 0.045f));
@@ -449,7 +533,6 @@ public final class FpsOverlayView extends View implements Choreographer.FrameCal
 
     private void drawPanelAccent(Canvas c, int index, float x0, float pw, float h) {
         if (index == 0) {
-            // Koin emas di kiri atas + jamur merah kecil di kanan atas
             paint.setColor(0xFFFFD83B);
             c.drawCircle(x0 + pw * 0.17f, h * 0.28f, h * 0.075f, paint);
             paint.setColor(0xFFE52828);
@@ -457,29 +540,23 @@ public final class FpsOverlayView extends View implements Choreographer.FrameCal
             paint.setColor(0xFFFFFFFF);
             c.drawCircle(x0 + pw * 0.84f, h * 0.25f, h * 0.025f, paint);
         } else if (index == 1) {
-            // Bintang kecil kiri atas
             paint.setColor(0xFFFFE042);
             c.drawCircle(x0 + pw * 0.20f, h * 0.27f, h * 0.075f, paint);
-            // Blok bata kecil kanan atas
             paint.setColor(0xFFC25C2A);
             c.drawRect(x0 + pw * 0.72f, h * 0.19f, x0 + pw * 0.88f, h * 0.34f, paint);
         } else if (index == 2) {
-            // Api kecil kanan atas
             paint.setColor(0xFFFFB22E);
             c.drawCircle(x0 + pw * 0.83f, h * 0.29f, h * 0.075f, paint);
             paint.setColor(0xFFFFE86E);
             c.drawCircle(x0 + pw * 0.83f, h * 0.31f, h * 0.04f, paint);
         } else if (index == 3) {
-            // Telur Yoshi kiri atas
             paint.setColor(0xFFF6F6F6);
             c.drawCircle(x0 + pw * 0.18f, h * 0.27f, h * 0.072f, paint);
             paint.setColor(0xFF42C44B);
             c.drawCircle(x0 + pw * 0.16f, h * 0.26f, h * 0.03f, paint);
-            // Pipa hijau kecil kanan atas
             paint.setColor(0xFF2CB546);
             c.drawRect(x0 + pw * 0.78f, h * 0.08f, x0 + pw * 0.90f, h * 0.28f, paint);
         } else if (index == 4) {
-            // Blok '?' kecil kanan atas
             float bx = x0 + pw * 0.72f, by = h * 0.18f, bs = h * 0.17f;
             paint.setColor(0xFFFFD84D);
             c.drawRect(bx, by, bx + bs, by + bs, paint);
@@ -501,7 +578,6 @@ public final class FpsOverlayView extends View implements Choreographer.FrameCal
         c.drawText(text, x, y, textPaint);
     }
 
-    // ---- Pembacaan metrik perangkat
     private void computeResLabel(Context ctx) {
         int w = ctx.getResources().getDisplayMetrics().widthPixels;
         int h = ctx.getResources().getDisplayMetrics().heightPixels;
@@ -514,52 +590,92 @@ public final class FpsOverlayView extends View implements Choreographer.FrameCal
         else resLabel = shortSide + "P";
     }
 
-    private void readStats() {
-        // Suhu baterai (selalu boleh dibaca Android tanpa izin root)
+    private void sampleStats() {
+        // Suhu baterai (selalu boleh dibaca Android)
         try {
             Intent i = getContext().registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
             int raw = i != null ? i.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1) : -1;
             if (raw > 0) tempC = Math.round(raw / 10f);
         } catch (Throwable ignored) {}
 
-        // GPU (Adreno kgsl jika diizinkan kernel)
-        gpuPct = readFirstInt("/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage");
+        // GPU: probe daftar path sysfs sekali saja untuk cegah spam log SELinux
+        gpuPct = readGpuPercent();
 
-        // CPU (sistem /proc/stat atau fallback beban proses sendiri)
-        int sysCpu = readSystemCpu();
-        cpuPct = sysCpu >= 0 ? sysCpu : readProcessCpu();
+        // CPU: coba /proc/stat sekali -> fallback /proc/self/stat (exact clkTck & cores) -> fallback rasio cpufreq
+        int cpu = readSystemCpu();
+        if (cpu < 0) cpu = readProcessCpu();
+        if (cpu < 0) cpu = readCpuFreqPercent();
+        if (cpu >= 0) cpuPct = cpu;
     }
 
-    private int readFirstInt(String file) {
+    private int readGpuPercent() {
+        if (gpuPathIndex == -2) {
+            gpuPathIndex = -1;
+            for (int i = 0; i < GPU_PATHS.length; i++) {
+                if (readGpuFromPath(GPU_PATHS[i]) >= 0) {
+                    gpuPathIndex = i;
+                    break;
+                }
+            }
+        }
+        if (gpuPathIndex >= 0) {
+            int val = readGpuFromPath(GPU_PATHS[gpuPathIndex]);
+            if (val >= 0) return val;
+        }
+        return -1;
+    }
+
+    private int readGpuFromPath(String file) {
         try (BufferedReader br = new BufferedReader(new FileReader(file))) {
             String line = br.readLine();
             if (line == null) return -1;
-            String num = line.trim().replaceAll("[^0-9].*", "");
-            return num.isEmpty() ? -1 : Math.max(0, Math.min(100, Integer.parseInt(num)));
+            line = line.trim();
+            if (line.isEmpty()) return -1;
+            // Format "busy total" (gpubusy Adreno)
+            String[] parts = line.split("\\s+");
+            if (parts.length >= 2 && file.endsWith("gpubusy")) {
+                long busy = Long.parseLong(parts[0]);
+                long total = Long.parseLong(parts[1]);
+                if (total <= 0) return -1;
+                return Math.max(0, Math.min(100, (int) Math.round(100.0 * busy / total)));
+            }
+            // Format persen langsung ("42 %" atau "42")
+            String num = parts[0].replaceAll("[^0-9].*", "");
+            if (num.isEmpty()) return -1;
+            return Math.max(0, Math.min(100, Integer.parseInt(num)));
         } catch (Throwable t) {
             return -1;
         }
     }
 
     private int readSystemCpu() {
+        if (sysCpuProbed && !sysCpuReadable) return -1;
         try (BufferedReader br = new BufferedReader(new FileReader("/proc/stat"))) {
             String line = br.readLine();
-            if (line == null || !line.startsWith("cpu ")) return -1;
+            if (line == null || !line.startsWith("cpu ")) {
+                sysCpuProbed = true;
+                sysCpuReadable = false;
+                return -1;
+            }
+            sysCpuProbed = true;
+            sysCpuReadable = true;
             String[] p = line.trim().split("\\s+");
             if (p.length < 5) return -1;
             long total = 0;
             for (int i = 1; i < p.length; i++) total += Long.parseLong(p[i]);
             long idle = Long.parseLong(p[4]) + (p.length > 5 ? Long.parseLong(p[5]) : 0);
+            long busy = total - idle;
             int res = -1;
-            if (prevCpuTotal >= 0 && total > prevCpuTotal) {
-                long dTotal = total - prevCpuTotal;
-                long dIdle = idle - prevCpuIdle;
-                res = Math.max(0, Math.min(100, (int) Math.round(100.0 * (dTotal - dIdle) / dTotal)));
+            if (prevSysTotal >= 0 && total > prevSysTotal) {
+                res = Math.max(0, Math.min(100,
+                        (int) Math.round(100.0 * (busy - prevSysBusy) / (total - prevSysTotal))));
             }
-            prevCpuTotal = total;
-            prevCpuIdle = idle;
+            prevSysTotal = total;
+            prevSysBusy = busy;
             return res;
         } catch (Throwable t) {
+            sysCpuProbed = true;
+            sysCpuReadable = false;
             return -1;
         }
     }
@@ -569,22 +685,56 @@ public final class FpsOverlayView extends View implements Choreographer.FrameCal
             String line = br.readLine();
             if (line == null) return -1;
             int close = line.lastIndexOf(')');
-            if (close < 0) return -1;
-            String[] p = line.substring(close + 2).split("\\s+");
+            if (close < 0 || close + 2 >= line.length()) return -1;
+            String[] p = line.substring(close + 2).trim().split("\\s+");
             if (p.length < 13) return -1;
             long ticks = Long.parseLong(p[11]) + Long.parseLong(p[12]);
-            long now = System.currentTimeMillis();
+            long now = SystemClock.elapsedRealtime();
             int res = -1;
-            if (prevProcTicks >= 0 && now > prevWallMs) {
-                long dTicks = ticks - prevProcTicks;
-                long dMs = now - prevWallMs;
-                int cores = Math.max(1, Runtime.getRuntime().availableProcessors());
-                double pct = (dTicks * 10.0) / (dMs * cores) * 100.0;
+            if (prevProcTicks >= 0 && now > prevProcWallMs && ticks >= prevProcTicks) {
+                double dSec = (now - prevProcWallMs) / 1000.0;
+                double dTicks = ticks - prevProcTicks;
+                double pct = 100.0 * dTicks / (dSec * clkTck * numCores);
                 res = Math.max(0, Math.min(100, (int) Math.round(pct)));
             }
             prevProcTicks = ticks;
-            prevWallMs = now;
+            prevProcWallMs = now;
             return res;
+        } catch (Throwable t) {
+            return -1;
+        }
+    }
+
+    private int readCpuFreqPercent() {
+        if (!cpuFreqProbed) {
+            cpuFreqProbed = true;
+            cpuMaxKhz = new int[numCores];
+            for (int i = 0; i < numCores; i++) {
+                int max = readSingleInt("/sys/devices/system/cpu/cpu" + i + "/cpufreq/cpuinfo_max_freq");
+                if (max > 0) {
+                    cpuMaxKhz[i] = max;
+                    cpuFreqReadable = true;
+                }
+            }
+        }
+        if (!cpuFreqReadable || cpuMaxKhz == null) return -1;
+        double sum = 0;
+        int count = 0;
+        for (int i = 0; i < numCores; i++) {
+            if (cpuMaxKhz[i] <= 0) continue;
+            int cur = readSingleInt("/sys/devices/system/cpu/cpu" + i + "/cpufreq/scaling_cur_freq");
+            if (cur > 0) {
+                sum += Math.min(1.0, (double) cur / cpuMaxKhz[i]);
+                count++;
+            }
+        }
+        return count > 0 ? Math.max(0, Math.min(100, (int) Math.round(100.0 * sum / count))) : -1;
+    }
+
+    private int readSingleInt(String file) {
+        try (BufferedReader br = new BufferedReader(new FileReader(file))) {
+            String line = br.readLine();
+            return line == null ? -1 : Integer.parseInt(line.trim());
         } catch (Throwable t) {
             return -1;
         }

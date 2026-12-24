@@ -106,9 +106,10 @@ public class LauncherActivity extends Activity {
              .secondary("SHARE LOG", this::shareLog)
              .primary("MUAT ULANG", MarioSplashScreen.ICON_NONE, this::showSplash);
         } else {
-            // Tampilan bersih persis seperti foto: artwork Mario + GITHUB, DONASI, LANJUT
-            // (banner update/notifikasi otomatis muncul di atas tombol jika aktif).
-            s.primary("LANJUT", MarioSplashScreen.ICON_PLAY, this::startGame);
+            // Header & deskripsi persis seperti Street2-Android (di atas tombol & banner).
+            s.title("MARIO STRIKERS CHARGED (EUR)")
+             .text("Recomp tidak resmi oleh Prdn. Team. Tidak berafiliasi dengan Nintendo atau Next Level Games. Gunakan disc game resmi milikmu sendiri. Aplikasi ini tidak menyertakan file game.")
+             .primary("LANJUT", MarioSplashScreen.ICON_PLAY, this::startGame);
         }
 
         bannerShown = want;

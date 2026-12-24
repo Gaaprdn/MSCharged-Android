@@ -118,14 +118,13 @@ void Outlined(const Painter& p, ImFont* font, float pixels, ImVec2 at, ImU32 fil
 } // namespace
 
 void Painter::Text(ImFont* font, float size, float x, float y, const char* text, ImU32 fill, float align,
-                   bool outlined) const
+                   bool /*outlined*/) const
 {
     if (!font || !text || !*text) return;
     const float pixels = size * s;
     const ImVec2 extent = font->CalcTextSizeA(pixels, FLT_MAX, 0.0f, text);
     const ImVec2 at{std::round(c.x + x * s - extent.x * align), std::round(c.y + y * s - extent.y * 0.5f)};
-    if (outlined) Outlined(*this, font, pixels, at, fill, text);
-    else draw->AddText(font, pixels, at, fill, text);
+    draw->AddText(font, pixels, at, fill, text);
 }
 
 void Painter::RoundGradient(float x0, float y0, float x1, float y1, ImU32 top, ImU32 bottom, float round) const
