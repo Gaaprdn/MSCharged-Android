@@ -32,8 +32,8 @@ HAPUS.txt             # Opsional: daftar file lama untuk dihapus saat ekstrak
 ## Cara Pakai Workflows
 
 1. **Workflow `ekstrak`** (`.github/workflows/ekstrak.yml`):
-   - Upload `mscharged.zip` ke root repo (atau jalankan manual lewat **Actions → ekstrak**).
-   - Otomatis mengekstrak zip (folder `.github/` dilewati), menghapus `mscharged.zip`, memproses `HAPUS.txt`, lalu commit & push.
+   - Upload file `.zip` **dengan nama apa saja** ke root repo (atau jalankan manual lewat **Actions → ekstrak**).
+   - Otomatis mengekstrak semua `.zip` di root (folder `.github/` dilewati), menghapus file `.zip`, memproses `HAPUS.txt`, lalu commit & push.
    - Setelah selesai, workflow `build` otomatis berjalan.
 
 2. **Workflow `build`** (`.github/workflows/build.yml`):

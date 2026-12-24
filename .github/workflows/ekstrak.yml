@@ -1,10 +1,10 @@
-# Mengekstrak mscharged.zip menjadi folder biasa di repo, menghapus path yang tercantum di HAPUS.txt, lalu menghapus zip-nya.
+# Mengekstrak file *.zip apa pun di root repo menjadi folder biasa, menghapus path yang tercantum di HAPUS.txt, lalu menghapus zip-nya.
 # Format HAPUS.txt: satu path per baris, diawali "HAPUS: " (baris lain diabaikan). Path relatif ke root repo.
 name: ekstrak
 on:
   workflow_dispatch:
   push:
-    paths: [mscharged.zip]
+    paths: ['*.zip']
 
 permissions:
   contents: write
@@ -14,33 +14,48 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - name: Ekstrak, hapus, dan commit
+      - name: Ekstrak semua zip di root, hapus, dan commit
         run: |
-          [ -f mscharged.zip ] || { echo "::error::mscharged.zip tidak ada"; exit 1; }
+          mapfile -t ZIPS < <(find . -maxdepth 1 -type f -name '*.zip' | sort)
+          if [ "${#ZIPS[@]}" -eq 0 ]; then
+            echo "::error::Tidak ada file .zip di root repo"
+            exit 1
+          fi
+          echo "File zip ditemukan: ${ZIPS[*]}"
           # .github dilewati: token workflow tidak boleh mengubah workflow
-          python3 - <<'PY'
-          import os, zipfile
-          with zipfile.ZipFile('mscharged.zip') as z:
-              names = [n for n in z.namelist() if not n.endswith('/')]
-              strip = ''
-              if 'scripts/build_apk.sh' not in names:
-                  tops = {n.split('/')[0] for n in names}
-                  if len(tops) == 1 and (next(iter(tops)) + '/scripts/build_apk.sh') in names:
-                      strip = next(iter(tops)) + '/'
-              count = 0
-              for n in names:
-                  r = n[len(strip):]
-                  if r.startswith(('.github/', '.git/', '__MACOSX/', '/')) or '..' in r.split('/'):
-                      continue
-                  d = os.path.dirname(r)
-                  if d:
-                      os.makedirs(d, exist_ok=True)
-                  with z.open(n) as src, open(r, 'wb') as dst:
-                      dst.write(src.read())
-                  count += 1
-          print('diekstrak', count, 'file')
+          python3 - "${ZIPS[@]}" <<'PY'
+          import os, sys, zipfile
+
+          markers = ('scripts/build_apk.sh', 'android/AndroidManifest.xml', 'recharged/CMakeLists.txt')
+
+          for zpath in sys.argv[1:]:
+              print(f"Mengekstrak {zpath} ...")
+              with zipfile.ZipFile(zpath) as z:
+                  names = [n for n in z.namelist() if not n.endswith('/')]
+                  strip = ''
+                  if not any(m in names for m in markers):
+                      tops = {n.split('/')[0] for n in names if '/' in n}
+                      if len(tops) == 1:
+                          prefix = next(iter(tops)) + '/'
+                          if any((prefix + m) in names for m in markers):
+                              strip = prefix
+                  count = 0
+                  for n in names:
+                      r = n[len(strip):]
+                      if not r or r.startswith(('.github/', '.git/', '__MACOSX/', '/')) or '..' in r.split('/'):
+                          continue
+                      d = os.path.dirname(r)
+                      if d:
+                          os.makedirs(d, exist_ok=True)
+                      with z.open(n) as src, open(r, 'wb') as dst:
+                          dst.write(src.read())
+                      count += 1
+                  print(f"  diekstrak {count} file dari {zpath}")
           PY
-          rm mscharged.zip
+          for z in "${ZIPS[@]}"; do
+            rm -f -- "$z"
+            echo "dihapus: $z"
+          done
           if [ -f HAPUS.txt ]; then
             grep -E '^HAPUS: ' HAPUS.txt | sed -e 's/^HAPUS: //' -e 's/[[:space:]]*$//' | while IFS= read -r p; do
               p="${p%/}"
@@ -54,5 +69,5 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A -f
-          git commit -m "Ekstrak mscharged.zip" || echo "tidak ada perubahan"
+          git commit -m "Ekstrak ${ZIPS[*]#./}" || echo "tidak ada perubahan"
           git push
