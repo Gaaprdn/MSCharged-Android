@@ -153,6 +153,17 @@ jobs:
               assert s.count(old)==1,old
               s=s.replace(old,new)
           f.write_text(s)
+          # Android: terima event mouse hasil sentuhan (SDL_TOUCH_MOUSEID) di desktop_wpad.cpp
+          # agar kursor/pointer Wii bisa disentuh dan digeser.
+          f=pathlib.Path('src/platform/desktop_wpad.cpp'); s=f.read_text()
+          for old,new in (
+              ('event->motion.which != SDL_TOUCH_MOUSEID && event->motion.which != SDL_PEN_MOUSEID',
+               '(\n#ifdef __ANDROID__\n                       true\n#else\n                       event->motion.which != SDL_TOUCH_MOUSEID && event->motion.which != SDL_PEN_MOUSEID\n#endif\n                       )'),
+              ('event->button.which != SDL_TOUCH_MOUSEID &&\n                       event->button.which != SDL_PEN_MOUSEID',
+               '(\n#ifdef __ANDROID__\n                       true\n#else\n                       event->button.which != SDL_TOUCH_MOUSEID &&\n                       event->button.which != SDL_PEN_MOUSEID\n#endif\n                       )')):
+              assert s.count(old)==1,old
+              s=s.replace(old,new)
+          f.write_text(s)
           PY
       - name: Configure dan build (NDK arm64)
         run: |
@@ -470,6 +481,11 @@ jobs:
               private boolean controlsVisible = true;
               private float stickCx, stickCy, stickR, stickX, stickY;
               private int stickPointerId = -1;
+              private int cursorPointerId = -1;
+              private float cursorDownX, cursorDownY, cursorLastX, cursorLastY;
+              private long cursorDownTime;
+              private boolean cursorDragged;
+              private final Runnable releaseClick = () -> sendMouse(0, MotionEvent.ACTION_UP, cursorLastX, cursorLastY);
               private boolean wDown, aDown, sDown, dDown;
               private final int[] btnPointer = new int[buttons.length];
               public TouchControlsOverlay(Context ctx) {
@@ -525,6 +541,13 @@ jobs:
                       android.util.Log.e("Recharged", "sendKey " + keyCode, t);
                   }
               }
+              private static void sendMouse(int buttonState, int action, float x, float y) {
+                  try {
+                      SDLActivity.onNativeMouse(buttonState, action, x, y, false);
+                  } catch (Throwable t) {
+                      android.util.Log.e("Recharged", "sendMouse " + action, t);
+                  }
+              }
               private void updateStick(float x, float y) {
                   float dx = x - stickCx, dy = y - stickCy;
                   float dist = (float) Math.hypot(dx, dy);
@@ -545,6 +568,11 @@ jobs:
                   if (d != dDown) { dDown = d; sendKey(STICK_D, d); }
               }
               private void releaseAll() {
+                  removeCallbacks(releaseClick);
+                  if (cursorPointerId != -1) {
+                      cursorPointerId = -1;
+                  }
+                  sendMouse(0, MotionEvent.ACTION_UP, cursorLastX, cursorLastY);
                   stickPointerId = -1;
                   stickX = stickCx; stickY = stickCy;
                   setStickKeys(false, false, false, false);
@@ -560,7 +588,7 @@ jobs:
               @Override public boolean onTouchEvent(MotionEvent e) {
                   int action = e.getActionMasked();
                   int idx = e.getActionIndex();
-                  if (action == MotionEvent.ACTION_CANCEL) { releaseAll(); return false; }
+                  if (action == MotionEvent.ACTION_CANCEL) { releaseAll(); return true; }
                   if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
                       int pid = e.getPointerId(idx);
                       float x = e.getX(idx), y = e.getY(idx);
@@ -586,18 +614,38 @@ jobs:
                           invalidate();
                           return true;
                       }
-                      return false;
+                      if (cursorPointerId == -1) {
+                          cursorPointerId = pid;
+                          cursorDownX = cursorLastX = x;
+                          cursorDownY = cursorLastY = y;
+                          cursorDownTime = e.getEventTime();
+                          cursorDragged = false;
+                          sendMouse(0, MotionEvent.ACTION_HOVER_MOVE, x, y);
+                          return true;
+                      }
+                      return true;
                   }
                   if (action == MotionEvent.ACTION_MOVE) {
                       boolean handled = false;
+                      float dragThreshold = Math.max(18f, getHeight() * 0.025f);
                       for (int i = 0; i < e.getPointerCount(); i++) {
-                          if (e.getPointerId(i) == stickPointerId) {
+                          int pid = e.getPointerId(i);
+                          if (pid == stickPointerId) {
                               updateStick(e.getX(i), e.getY(i));
+                              handled = true;
+                          } else if (pid == cursorPointerId) {
+                              float x = e.getX(i), y = e.getY(i);
+                              cursorLastX = x;
+                              cursorLastY = y;
+                              if (!cursorDragged && Math.hypot(x - cursorDownX, y - cursorDownY) > dragThreshold) {
+                                  cursorDragged = true;
+                              }
+                              sendMouse(0, MotionEvent.ACTION_HOVER_MOVE, x, y);
                               handled = true;
                           }
                       }
                       if (handled) invalidate();
-                      return handled || stickPointerId != -1;
+                      return handled || stickPointerId != -1 || cursorPointerId != -1;
                   }
                   if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP) {
                       int pid = e.getPointerId(idx);
@@ -606,6 +654,20 @@ jobs:
                           stickPointerId = -1;
                           stickX = stickCx; stickY = stickCy;
                           setStickKeys(false, false, false, false);
+                          handled = true;
+                      }
+                      if (pid == cursorPointerId) {
+                          float x = e.getX(idx), y = e.getY(idx);
+                          cursorLastX = x;
+                          cursorLastY = y;
+                          cursorPointerId = -1;
+                          sendMouse(0, MotionEvent.ACTION_HOVER_MOVE, x, y);
+                          if (!cursorDragged && (e.getEventTime() - cursorDownTime) < 400L) {
+                              removeCallbacks(releaseClick);
+                              sendMouse(0, MotionEvent.ACTION_UP, x, y);
+                              sendMouse(MotionEvent.BUTTON_PRIMARY, MotionEvent.ACTION_DOWN, x, y);
+                              postDelayed(releaseClick, 60L);
+                          }
                           handled = true;
                       }
                       for (int i = 0; i < buttons.length; i++) {
