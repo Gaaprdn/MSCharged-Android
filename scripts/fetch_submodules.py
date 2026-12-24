@@ -16,7 +16,7 @@ RUNTIME = (
     "extern/sdl", "extern/imgui", "extern/libusb",
     "extern/aurora", "extern/dawn", "extern/fmt", "extern/xxhash",
     "extern/tracy", "extern/zlib-ng", "extern/libpng", "extern/freetype",
-    "extern/sqlite", "extern/zstd",
+    "extern/sqlite", "extern/zstd", "extern/abseil-cpp",
 )
 DAWN_SUBS = (
     "third_party/abseil-cpp", "third_party/jinja2", "third_party/markupsafe",
@@ -57,6 +57,23 @@ def fetch_at_commit(target: Path, url: str, commit: str) -> None:
             print(f"[retry {attempt}] {target.relative_to(REPO)} failed, waiting...")
 
 
+def record_pins() -> None:
+    """Catat tiap library sebagai pin submodule di index git.
+
+    tools/prepare_sources.py membaca versi dari index, sedangkan folder yang
+    di-upload biasa tidak punya catatan itu. Hanya index di runner yang berubah.
+    """
+    prefix = subprocess.run(
+        ["git", "-C", str(REPO), "rev-parse", "--show-prefix"],
+        capture_output=True, text=True, check=True,
+    ).stdout.strip()
+    pins = json.loads(PINS_FILE.read_text())
+    for rel in RUNTIME:
+        run("git", "-C", str(REPO), "update-index", "--add", "--cacheinfo",
+            f"160000,{pins[rel]['commit']},{prefix}{rel}")
+    print(f"[pins] {len(RUNTIME)} pin submodule dicatat")
+
+
 def main() -> int:
     if not PINS_FILE.is_file():
         print(f"ERROR: {PINS_FILE} not found", file=sys.stderr)
@@ -67,6 +84,11 @@ def main() -> int:
             raise KeyError(f"Missing pin for {rel} in {PINS_FILE}")
         info = pins[rel]
         fetch_at_commit(REPO / rel, info["url"], info["commit"])
+
+    # FreeType punya satu submodule di dalamnya yang juga diperiksa saat build.
+    run("git", "-C", str(REPO / "extern/freetype"), "submodule", "update",
+        "--init", "--depth", "1", "--", "subprojects/dlg")
+    record_pins()
 
     dawn = REPO / "extern/dawn"
     print("[fetch] Dawn third_party submodules...")
