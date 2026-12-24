@@ -11,6 +11,8 @@ out=['''#include <android/log.h>
 #include <string.h>
 #include <sys/syscall.h>
 #include <unwind.h>
+#include <sched.h>
+#include <errno.h>
 static void* frames[48];
 static volatile int depth, done;
 static _Unwind_Reason_Code step(_Unwind_Context* c, void*) {
@@ -52,6 +54,53 @@ static void* watch(void*) {
     sleep(12); dumpThreads(20);
     return nullptr;
 }
+// Jika sebuah thread dibatasi ke sebagian core, buka lagi ke semua core.
+// Batas cpuset dari Android tetap berlaku; hasilnya dicatat di logcat.
+static void* unpin(void*) {
+    int ncpu = (int)sysconf(_SC_NPROCESSORS_CONF);
+    int logs = 0;
+    for (int round = 0;; round++) {
+        DIR* dir = opendir("/proc/self/task");
+        if (dir) {
+            while (dirent* e = readdir(dir)) {
+                int tid = atoi(e->d_name);
+                cpu_set_t now;
+                if (tid <= 0 || sched_getaffinity(tid, sizeof now, &now)) continue;
+                char path[64], name[32] = {0};
+                snprintf(path, sizeof path, "/proc/self/task/%d/comm", tid);
+                int fd = open(path, O_RDONLY);
+                if (fd >= 0) { read(fd, name, sizeof name - 1); close(fd); }
+                name[strcspn(name, "\\n")] = 0;
+                int before = CPU_COUNT(&now);
+                // Sekali di awal (ronde 5 = 10 detik): keadaan tiap thread.
+                if (round == 5)
+                    __android_log_print(ANDROID_LOG_INFO, "Recharged", "CPU: thread %s: boleh pakai %d/%d core",
+                        name, before, ncpu);
+                if (before >= ncpu) continue;
+                cpu_set_t all;
+                CPU_ZERO(&all);
+                for (int i = 0; i < ncpu && i < CPU_SETSIZE; i++) CPU_SET(i, &all);
+                int error = sched_setaffinity(tid, sizeof all, &all) ? errno : 0;
+                int after = sched_getaffinity(tid, sizeof now, &now) ? 0 : CPU_COUNT(&now);
+                if (logs < 60) {
+                    logs++;
+                    __android_log_print(ANDROID_LOG_WARN, "Recharged", "CPU: thread %s dibatasi %d core, sesudah dibuka %d (errno %d)",
+                        name, before, after, error);
+                }
+            }
+            closedir(dir);
+        }
+        if (round == 5) {
+            char set[128] = {0};
+            int fd = open("/proc/self/cpuset", O_RDONLY);
+            if (fd >= 0) { read(fd, set, sizeof set - 1); close(fd); }
+            set[strcspn(set, "\\n")] = 0;
+            __android_log_print(ANDROID_LOG_INFO, "Recharged", "CPU: cpuset %s", set);
+        }
+        sleep(2);
+    }
+    return nullptr;
+}
 static int fds[2];
 static void* pump(void*) {
     char buf[1024]; ssize_t n;
@@ -66,6 +115,7 @@ __attribute__((constructor)) static void redirect() {
     action.sa_handler = onDump; action.sa_flags = SA_RESTART;
     sigaction(SIGRTMIN + 5, &action, nullptr);
     pthread_t w; pthread_create(&w, nullptr, watch, nullptr);
+    pthread_t u; pthread_create(&u, nullptr, unpin, nullptr);
     if (pipe(fds)) return;
     setvbuf(stdout, nullptr, _IOLBF, 0); setvbuf(stderr, nullptr, _IONBF, 0);
     dup2(fds[1], 1); dup2(fds[1], 2);
