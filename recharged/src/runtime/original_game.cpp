@@ -7405,12 +7405,12 @@ const bool setWindowSize=true;
                             if(frameMs>20.5f) {
                                 ++drsHeavyFrames;
                                 drsSmoothFrames=0;
-                                if(!drsSteppedDown && drsHeavyFrames>=8 && now>=drsCooldownUntil) {
+                                if(drsHeavyFrames>=8 && now>=drsCooldownUntil) {
                                     static constexpr std::array<std::string_view,6> kLadder{
                                         "native","560p","720p","920p","1080p","window"};
                                     int idx=-1;
                                     for(int i=0;i<int(kLadder.size());++i)
-                                        if(kLadder[i]==renderResolution) { idx=i; break; }
+                                        if(kLadder[i]==activeRenderResolution) { idx=i; break; }
                                     if(idx>0) {
                                         activeRenderResolution=std::string(kLadder[idx-1]);
                                         VISetFrameBufferScale(mscharged::RenderScale(activeRenderResolution));
@@ -7419,19 +7419,30 @@ const bool setWindowSize=true;
                                         drsCooldownUntil=now+std::chrono::milliseconds(2000);
                                         mscharged::platform::SessionLogLine(
                                             "Display: DRS down "+renderResolution+" -> "+activeRenderResolution);
+                                        drsSmoothFrames=0;
                                     }
                                 }
                             } else if(frameMs<17.5f) {
                                 ++drsSmoothFrames;
                                 drsHeavyFrames=0;
-                                if(drsSteppedDown && drsSmoothFrames>=90 && now>=drsCooldownUntil) {
-                                    activeRenderResolution=renderResolution;
-                                    VISetFrameBufferScale(mscharged::RenderScale(activeRenderResolution));
-                                    drsSteppedDown=false;
+                                if(drsSteppedDown && drsSmoothFrames>=180 && now>=drsCooldownUntil) {
+                                    // One level back up at a time, to the chosen size.
+                                    static constexpr std::array<std::string_view,6> kLadder{
+                                        "native","560p","720p","920p","1080p","window"};
+                                    int idx=-1,top=-1;
+                                    for(int i=0;i<int(kLadder.size());++i) {
+                                        if(kLadder[i]==activeRenderResolution) idx=i;
+                                        if(kLadder[i]==renderResolution) top=i;
+                                    }
+                                    if(idx>=0 && idx<top) {
+                                        activeRenderResolution=std::string(kLadder[idx+1]);
+                                        VISetFrameBufferScale(mscharged::RenderScale(activeRenderResolution));
+                                        mscharged::platform::SessionLogLine(
+                                            "Display: DRS restore -> "+activeRenderResolution);
+                                    }
+                                    drsSteppedDown=idx>=0 && idx+1<top;
                                     drsSmoothFrames=0;
-                                    drsCooldownUntil=now+std::chrono::milliseconds(2000);
-                                    mscharged::platform::SessionLogLine(
-                                        "Display: DRS restore -> "+activeRenderResolution);
+                                    drsCooldownUntil=now+std::chrono::milliseconds(5000);
                                 }
                             } else {
                                 if(drsHeavyFrames>0) --drsHeavyFrames;

@@ -19,6 +19,7 @@ public class GameActivity extends org.libsdl.app.SDLActivity {
             link.delete();
             Os.symlink(getApplicationInfo().nativeLibraryDir + "/recharged_game_eu.so", link.getAbsolutePath());
         } catch (Exception e) { android.util.Log.e("Recharged", "setup", e); }
+        installPipelineCatalog();
         super.onCreate(state);
         try {
             android.view.WindowManager.LayoutParams lp = getWindow().getAttributes();
@@ -32,6 +33,21 @@ public class GameActivity extends org.libsdl.app.SDLActivity {
         fpsOverlay = new FpsOverlayView(this);
         addContentView(fpsOverlay, new ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+    // Game membaca katalog shader sebagai file biasa, jadi disalin keluar dari APK.
+    private void installPipelineCatalog() {
+        try {
+            File folder = new File(getFilesDir(), "assets/graphics");
+            folder.mkdirs();
+            File temp = new File(folder, "initial_pipeline_cache.tmp");
+            try (java.io.InputStream in = getAssets().open("graphics/initial_pipeline_cache.db");
+                 java.io.OutputStream out = new java.io.FileOutputStream(temp)) {
+                byte[] buffer = new byte[65536];
+                for (int n; (n = in.read(buffer)) > 0; ) out.write(buffer, 0, n);
+            }
+            if (!temp.renameTo(new File(folder, "initial_pipeline_cache.db")))
+                android.util.Log.e("Recharged", "shader catalog: rename failed");
+        } catch (Exception e) { android.util.Log.e("Recharged", "shader catalog", e); }
     }
     private static void setSurfaceReady(boolean ready) {
         try { dev.encounter.aurora.AuroraSurface.nativeSetSurfaceReady(ready); }

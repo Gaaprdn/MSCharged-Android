@@ -246,7 +246,7 @@ void DrawDisplay(const PageModel& model, List& list, PageActions& actions)
         }
     }
     if (const auto drs = list.Switch("Dynamic Resolusi", android_bridge::IsDrsEnabled(),
-                                     "Otomatis turun 1 tingkat saat animasi/selebrasi berat dan kembali saat lancar.",
+                                     "Otomatis turun bertahap saat berat dan naik lagi saat lancar.",
                                      "Off", "On"))
         android_bridge::SetDrsEnabled(*drs);
     if (const auto logOn = list.Switch("Log Frame (CSV)", android_bridge::IsFrameLogEnabled(),
@@ -331,8 +331,11 @@ void DrawDisplay(const PageModel& model, List& list, PageActions& actions)
                                            T("menus.display.upscaling_about"), T("menus.display.smooth"),
                                            T("menus.display.sharp")))
             actions.setting = GameSettingChange{GameSetting::Upscaling, *sharp ? 1 : 0};
+#if !defined(__ANDROID__)
+    // Android: the Grafik choice sets this.
     SettingSwitch(list, actions, T("menus.display.performance_mode"), settings.performance_mode,
                   GameSetting::PerformanceMode, T("menus.display.performance_mode_about"));
+#endif
 
     list.Caption(T("menus.display.motion"));
     SettingSwitch(list, actions, T("menus.display.vsync"), settings.vsync, GameSetting::VSync,

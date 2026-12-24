@@ -262,7 +262,11 @@ Settings Decode(const Values& values, bool builtin = false)
                                      "the desktop) or empty");
         s.position = it->second;
     }
+#if !defined(__ANDROID__)
+    // Android has no switch for it (the Grafik choice sets it), so a value
+    // saved by an older build must not keep it on.
     boolean("display.performance_mode", s.performance_mode);
+#endif
     choice("display.antialiasing", s.antialiasing, {"off", "fxaa", "4x", "4x_fxaa", "4x_ssaa"});
     choice("display.resolution", s.resolution, {"window", "native", "560p", "720p", "920p", "1080p", "2x", "3x", "4x"});
     number("audio.master_volume", s.master_volume, 0, 100);

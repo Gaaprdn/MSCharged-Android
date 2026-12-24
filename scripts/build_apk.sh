@@ -33,6 +33,12 @@ cp "$MAIN" "$EU" "$TC/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" ap
 
 javac -source 11 -target 11 -classpath "$JAR" -d apk/classes $(find "$SDLJAVA" apk/java -name '*.java')
 "$BT/d8" --min-api 33 --lib "$JAR" --output apk/dex $(find apk/classes -name '*.class')
+# Katalog shader bawaan: tanpa ini shader baru dikompilasi saat bermain (patah-patah).
+mkdir -p android/assets/graphics
+python3 -B recharged/tools/pipeline_catalog.py \
+  --catalog recharged/assets/graphics/pipelines.json \
+  --output android/assets/graphics/initial_pipeline_cache.db
+
 if [ -d android/res ]; then
   "$BT/aapt2" compile --dir android/res -o apk/res.zip
   "$BT/aapt2" link -o apk/base.apk --manifest apk/AndroidManifest.xml -I "$JAR" -A android/assets apk/res.zip
