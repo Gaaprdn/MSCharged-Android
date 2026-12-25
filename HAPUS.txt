@@ -3,3 +3,7 @@
 # Contoh:
 # HAPUS: file_lama.txt
 # HAPUS: folder_lama
+HAPUS: android/assets/touch/up.png
+HAPUS: android/assets/touch/down.png
+HAPUS: android/assets/touch/left.png
+HAPUS: android/assets/touch/right.png

@@ -289,6 +289,10 @@ bool IsInMatch();
 void SetMenuOpen(bool open);
 bool IsMenuOpen();
 
+// Mega Strike: the goalie save pointer is showing.
+void SetGoalieSave(bool active);
+bool IsGoalieSave();
+
 void RequestLayoutEdit();
 bool TakeLayoutEditRequest();
 

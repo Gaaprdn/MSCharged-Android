@@ -5773,7 +5773,13 @@ const bool setWindowSize=true;
         // the session log (logs/ beside this executable), independently of the
         // working directory.
         const auto sessionLog=mscharged::platform::SessionLogPath();
-        const auto frameTiming=mscharged::runtime::FrameTimingLog::FromSettings(launch.settings.frame_logging,
+#if defined(__ANDROID__)
+        // Android: CSV per frame dimatikan walau advanced.frame_logging masih true.
+        const bool logFrames=false;
+#else
+        const bool logFrames=launch.settings.frame_logging;
+#endif
+        const auto frameTiming=mscharged::runtime::FrameTimingLog::FromSettings(logFrames,
             sessionLog.empty() ? executableDirectory/"logs" : sessionLog.parent_path());
         auto* takeStadium=reinterpret_cast<int(*)()>(
             mscharged::platform::FindNativeModuleSymbol(module,"charged_take_stadium"));

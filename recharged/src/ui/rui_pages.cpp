@@ -2822,6 +2822,7 @@ namespace
 std::atomic<int> s_gameFps{-1};
 std::atomic<bool> s_inMatch{false};
 std::atomic<bool> s_menuOpen{false};
+std::atomic<bool> s_goalieSave{false};
 std::atomic<bool> s_layoutEditReq{false};
 std::atomic<int> s_fpsSkin{1}; // default: Simple
 std::atomic<int> s_fpsSkinFromNative{-1};
@@ -2838,6 +2839,9 @@ bool IsInMatch() { return s_inMatch.load(std::memory_order_relaxed); }
 
 void SetMenuOpen(bool open) { s_menuOpen.store(open, std::memory_order_relaxed); }
 bool IsMenuOpen() { return s_menuOpen.load(std::memory_order_relaxed); }
+
+void SetGoalieSave(bool active) { s_goalieSave.store(active, std::memory_order_relaxed); }
+bool IsGoalieSave() { return s_goalieSave.load(std::memory_order_relaxed); }
 
 void RequestLayoutEdit() { s_layoutEditReq.store(true, std::memory_order_release); }
 bool TakeLayoutEditRequest() { return s_layoutEditReq.exchange(false, std::memory_order_acq_rel); }

@@ -8,6 +8,7 @@ public final class NativeBridge {
     public static native int nativeGetGameFps();
     public static native boolean nativeIsInMatch();
     public static native boolean nativeIsMenuOpen();
+    public static native boolean nativeIsGoalieSave();
     public static native boolean nativeTakeLayoutEditRequest();
     public static native void nativeSetFpsSkin(int skin);
     public static native int nativeTakeFpsSkinFromNative();
@@ -22,6 +23,10 @@ public final class NativeBridge {
 
     public static boolean isMenuOpen() {
         try { return nativeIsMenuOpen(); } catch (Throwable ignored) { return false; }
+    }
+
+    public static boolean isGoalieSave() {
+        try { return nativeIsGoalieSave(); } catch (Throwable ignored) { return false; }
     }
 
     public static boolean takeLayoutEditRequest() {

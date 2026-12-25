@@ -42,6 +42,7 @@ struct ChargedPresenceSnapshot
     // The task manager's state (Game/Task/GameTaskState.h): the loading ones
     // (TASK_BOOT_TO_FE, TASK_FE_TO_GAME...) run only a loading screen.
     unsigned task_state;
+    int mega_save = 0; // Mega Strike: the goalie save pointer is showing
 };
 
 #ifdef __cplusplus

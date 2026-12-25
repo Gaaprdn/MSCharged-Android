@@ -16,6 +16,7 @@
 #include "Game/NetworkPeer.h"
 #include "Game/NetworkSession.h"
 #include "Game/OverlayManager.h"
+#include "Game/Render/MegaBallIndicators.h"
 #include "Game/SH/SHChooseSides.h"
 #include "Game/SH/SHOnlineMatchmakingDraft.h"
 #include "Game/Sys/clock.h"
@@ -118,6 +119,7 @@ extern "C" __attribute__((visibility("default"))) bool charged_presence_snapshot
     if (cGame* game = g_pGame)
     {
         s.in_match = 1;
+        s.mega_save = gMegaBallPointer.mActive;
         s.match_menu = FrontEnd::m_bInPauseMenuState;
         s.game_state = game->m_eGameState;
         s.game_duration = game->m_fGameDuration;

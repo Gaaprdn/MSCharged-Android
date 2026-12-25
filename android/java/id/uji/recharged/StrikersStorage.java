@@ -48,16 +48,6 @@ public final class StrikersStorage {
             File outDir = logsDir();
             File src = new File(internalLogs, "recharged.log");
             if (src.isFile()) copyFile(src, new File(outDir, "recharged.log"));
-            File[] files = internalLogs.listFiles();
-            if (files != null) {
-                for (File f : files) {
-                    if (!f.isFile()) continue;
-                    String name = f.getName();
-                    if (name.endsWith(".profraw") || (name.startsWith("frame-times_") && name.endsWith(".csv"))) {
-                        copyFile(f, new File(outDir, name));
-                    }
-                }
-            }
         } catch (Throwable t) {
             android.util.Log.e("Recharged", "copyRechargedLog", t);
         }

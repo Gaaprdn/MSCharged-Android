@@ -28,7 +28,7 @@ public final class TouchControlsOverlay extends View {
     private static final int STICK_D = KeyEvent.KEYCODE_D;
 
     private static final float REF_W = 1492f, REF_H = 672f;
-    private static final float STICK_X = 164f, STICK_Y = 490.5f, STICK_RADIUS = 103f, KNOB_HALF = 58.5f;
+    private static final float STICK_X = 162.5f, STICK_Y = 490.5f, STICK_RADIUS = 100f, KNOB_HALF = 58.5f;
 
     private static final String PREFS = "mscharged_touch";
     private static final String KEY_OPACITY = "opacity";
@@ -60,16 +60,13 @@ public final class TouchControlsOverlay extends View {
         new Btn("menu",  KeyEvent.KEYCODE_F1,         89.5f,   67.5f,  45.5f, false, false),
         new Btn("pad",   -1,                          1283f,   67f,    42f,   true,  true),
         new Btn("pause", KeyEvent.KEYCODE_Z,          1402.5f, 67.5f,  45.5f, true,  false),
-        new Btn("a",     KeyEvent.KEYCODE_ENTER,      1253.5f, 524f,   72.5f, true,  false),
-        new Btn("b",     KeyEvent.KEYCODE_ESCAPE,     1372.5f, 403f,   72.5f, true,  false),
-        new Btn("c",     KeyEvent.KEYCODE_C,          1133.5f, 403.5f, 55.5f, true,  false),
-        new Btn("z",     KeyEvent.KEYCODE_V,          1253.5f, 282.5f, 55.5f, true,  false),
-        new Btn("hit",   KeyEvent.KEYCODE_E,          1044.5f, 537.5f, 56.5f, true,  false),
-        new Btn("sw",    KeyEvent.KEYCODE_Q,          1387.5f, 578f,   47.5f, true,  false),
-        new Btn("up",    KeyEvent.KEYCODE_DPAD_UP,    388f,    430f,   39f,   false, false),
-        new Btn("down",  KeyEvent.KEYCODE_DPAD_DOWN,  388f,    578f,   39f,   false, false),
-        new Btn("left",  KeyEvent.KEYCODE_DPAD_LEFT,  313.5f,  504f,   39f,   false, false),
-        new Btn("right", KeyEvent.KEYCODE_DPAD_RIGHT, 462.5f,  504f,   39f,   false, false),
+        new Btn("a",     KeyEvent.KEYCODE_ENTER,      1253.5f, 523.5f, 69.5f, true,  false),
+        new Btn("b",     KeyEvent.KEYCODE_ESCAPE,     1372f,   402f,   70.5f, true,  false),
+        new Btn("c",     KeyEvent.KEYCODE_C,          1379f,   218.5f, 53.5f, true,  false),
+        new Btn("z",     KeyEvent.KEYCODE_V,          1252.5f, 282f,   53.5f, true,  false),
+        new Btn("skill", KeyEvent.KEYCODE_DPAD_UP,    1133.5f, 402f,   54f,   true,  false),
+        new Btn("hit",   KeyEvent.KEYCODE_E,          1044.5f, 537.5f, 55.5f, true,  false),
+        new Btn("sw",    KeyEvent.KEYCODE_Q,          1388f,   578f,   53f,   true,  false),
     };
 
     private final SharedPreferences prefs;
@@ -89,6 +86,7 @@ public final class TouchControlsOverlay extends View {
     private boolean controlsVisible = true;
     private boolean inMatch = false;
     private boolean menuOpen = false;
+    private boolean goalieSave = false; // strike mode: kiper menangkap bola
     private boolean menuMouseDown = false;
     private boolean polling = false;
     private boolean editMode = false;
@@ -96,7 +94,7 @@ public final class TouchControlsOverlay extends View {
     private int dragTarget = SEL_NONE;
     private float dragOffsetX, dragOffsetY;
 
-    private static final long STATE_POLL_MS = 120L;
+    private static final long STATE_POLL_MS = 60L;
     private final Runnable statePollTask = new Runnable() {
         @Override public void run() {
             if (!polling) return;
@@ -109,6 +107,12 @@ public final class TouchControlsOverlay extends View {
             }
             boolean nextInMatch = NativeBridge.isInMatch();
             boolean nextMenuOpen = NativeBridge.isMenuOpen();
+            boolean nextGoalieSave = NativeBridge.isGoalieSave();
+            if (nextGoalieSave != goalieSave) {
+                goalieSave = nextGoalieSave;
+                if (!editMode) releaseAll(); // lepas stik/tombol yang masih ditahan
+                dirty = true;
+            }
             if (nextInMatch != inMatch || nextMenuOpen != menuOpen) {
                 boolean wasMenuOpen = menuOpen;
                 inMatch = nextInMatch;
@@ -144,6 +148,12 @@ public final class TouchControlsOverlay extends View {
     private boolean cursorDragged;
     private final Runnable releaseClick = () -> sendMouse(0, MotionEvent.ACTION_UP, cursorLastX, cursorLastY);
     private boolean wDown, aDown, sDown, dDown;
+    // Saat strike mode tombol A tersembunyi, jadi ketukan layar menggantikannya.
+    private final Runnable saveRelease = () -> sendKey(KeyEvent.KEYCODE_ENTER, false);
+    private final Runnable savePress = () -> {
+        sendKey(KeyEvent.KEYCODE_ENTER, true);
+        postDelayed(saveRelease, 80L);
+    };
     private final int[] btnPointer = new int[buttons.length];
 
     public TouchControlsOverlay(Context ctx) {
@@ -199,13 +209,13 @@ public final class TouchControlsOverlay extends View {
 
     private boolean isButtonVisible(Btn b) {
         if (editMode) return true;
-        if (menuOpen) return false;
+        if (menuOpen || goalieSave) return false;
         if (!inMatch) return "menu".equals(b.icon);
         return controlsVisible || b.isToggle || "menu".equals(b.icon) || "pause".equals(b.icon);
     }
 
     private boolean isStickVisible() {
-        return editMode || (!menuOpen && inMatch && controlsVisible);
+        return editMode || (!menuOpen && !goalieSave && inMatch && controlsVisible);
     }
 
     private static Bitmap load(Context ctx, String name) {
@@ -591,6 +601,9 @@ public final class TouchControlsOverlay extends View {
     private void releaseAll() {
         removeCallbacks(releaseClick);
         removeCallbacks(padLongPressTask);
+        removeCallbacks(savePress);
+        removeCallbacks(saveRelease);
+        saveRelease.run();
         padPointerId = -1;
         if (cursorPointerId != -1 || menuMouseDown) {
             cursorPointerId = -1;
@@ -739,7 +752,12 @@ public final class TouchControlsOverlay extends View {
                 cursorLastX = x; cursorLastY = y;
                 cursorPointerId = -1;
                 sendMouse(0, MotionEvent.ACTION_HOVER_MOVE, x, y);
-                if (!cursorDragged && (e.getEventTime() - cursorDownTime) < 400L) {
+                if (goalieSave) {
+                    removeCallbacks(savePress);
+                    removeCallbacks(saveRelease);
+                    saveRelease.run();
+                    postDelayed(savePress, 50L); // tunggu pointer pindah dulu
+                } else if (!cursorDragged && (e.getEventTime() - cursorDownTime) < 400L) {
                     removeCallbacks(releaseClick);
                     sendMouse(0, MotionEvent.ACTION_UP, x, y);
                     sendMouse(MotionEvent.BUTTON_PRIMARY, MotionEvent.ACTION_DOWN, x, y);
