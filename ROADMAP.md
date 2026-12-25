@@ -50,6 +50,12 @@ Kesimpulan sementara: hambatan utama di CPU. Sesi ini memakai layar 45 Hz, vsync
 
 _Catatan tambahan: CI saat ini masih membangun ke-4 modul region (`_us`, `_eu`, `_jp`, `_kr`) padahal Android hanya mengemas `recharged_game_eu.so` — bisa dipangkas nanti agar build jauh lebih cepat._
 
+### Hasil PGO + ThinLTO (2026-12-25, commit `95a6cfd`, `frame-times_20261225_131507_30960.csv`)
+- [x] Build `use` berhasil dan stabil: 58,4 FPS, p50 16,8 / p90 19,7 / p99 27,6 ms, maksimum 48,7 ms (match Vice, sekitar 5 menit, layar 45 Hz).
+- Efek PGO **belum dibuktikan** (beban draw call berbeda dari `135021`); pembandingan dilewati atas keputusan pemilik proyek.
+- [~] Build otomatis memakai `use` + ThinLTO (`pgo/MODE`). Permintaan 60 FPS pada surface ditambahkan di `GameActivity` (belum teruji).
+- Jika kode native banyak berubah, rekam ulang profil dengan `generate`.
+
 ## Fase 3: Port `decode_memo` dari B2H
 - [x] Sambungkan `decode_memo.hpp` ke `command_processor.cpp` dan `gx.cpp` sebagai patch baru di `recharged/patches/aurora/` (`0139-memoize-gx-array-rebind-and-bind-group-lookup.patch`, commit `012e36d`).
 - [x] Periksa apakah patch MSCharged sudah punya optimasi serupa (sudah dicatat di header patch `0139`: XF register sudah ditangani di `store_xf_f32()`, `SourceDigestMemo` sengaja dilewati agar tidak berisiko tekstur basi; patch FIFO `0005`, `0007`, `0008`, `0010` dari `aurora-switch` juga sudah diport sebagai `0140` dan `0141`).

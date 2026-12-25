@@ -23,6 +23,7 @@ public class GameActivity extends org.libsdl.app.SDLActivity {
         super.onCreate(state);
         applyPreferredRefreshRate();
         setSurfaceReady(true);
+        requestSurfaceFrameRate();
         touchOverlay = new TouchControlsOverlay(this);
         addContentView(touchOverlay, new ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -72,6 +73,21 @@ public class GameActivity extends org.libsdl.app.SDLActivity {
             }
             window.setAttributes(lp);
         } catch (Throwable ignored) {}
+    }
+    // Selain memilih mode layar, beri tahu Android bahwa surface game berjalan 60 FPS.
+    private void requestSurfaceFrameRate() {
+        if (mSurface == null) return;
+        mSurface.getHolder().addCallback(new android.view.SurfaceHolder.Callback() {
+            @Override public void surfaceCreated(android.view.SurfaceHolder holder) { apply(holder); }
+            @Override public void surfaceChanged(android.view.SurfaceHolder holder, int format, int w, int h) { apply(holder); }
+            @Override public void surfaceDestroyed(android.view.SurfaceHolder holder) {}
+            private void apply(android.view.SurfaceHolder holder) {
+                try {
+                    holder.getSurface().setFrameRate(60.0f,
+                        android.view.Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE);
+                } catch (Throwable t) { android.util.Log.e("Recharged", "setFrameRate", t); }
+            }
+        });
     }
     // Game membaca katalog shader sebagai file biasa, jadi disalin keluar dari APK.
     private void installPipelineCatalog() {
