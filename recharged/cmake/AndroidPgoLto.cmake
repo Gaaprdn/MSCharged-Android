@@ -16,12 +16,16 @@ function(mscharged_apply_android_pgo_lto)
 
     string(TOLOWER "${MSCHARGED_PGO_MODE}" _pgo_mode)
     set(_targets "")
-    if(TARGET mscharged)
-        list(APPEND _targets mscharged)
-    endif()
-    if(TARGET mscharged_original_loading_module)
-        list(APPEND _targets mscharged_original_loading_module)
-    endif()
+    foreach(_candidate IN ITEMS
+            mscharged
+            mscharged_original_frontend_module_eu
+            mscharged_original_frontend_module_us
+            mscharged_original_frontend_module_jp
+            mscharged_original_frontend_module_kr)
+        if(TARGET ${_candidate})
+            list(APPEND _targets ${_candidate})
+        endif()
+    endforeach()
 
     if(_pgo_mode STREQUAL "generate")
         message(STATUS "Android PGO: generate (instrumenting libmain.so and game module)")
