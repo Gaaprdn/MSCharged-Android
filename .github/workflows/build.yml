@@ -8,9 +8,10 @@ on:
       pgo_mode:
         description: "Mode PGO Android (OFF, generate, atau use)"
         required: false
-        default: "OFF"
+        default: "auto"
         type: choice
         options:
+          - "auto"
           - "OFF"
           - "generate"
           - "use"
@@ -109,7 +110,13 @@ jobs:
           export AR_aarch64_linux_android="$BIN/llvm-ar"
           export CFLAGS_aarch64_linux_android="--target=aarch64-linux-android33"
           export CXXFLAGS_aarch64_linux_android="--target=aarch64-linux-android33"
-          PGO_MODE="${{ inputs.pgo_mode || 'OFF' }}"
+          PGO_MODE="${{ inputs.pgo_mode || 'auto' }}"
+          # auto (termasuk build dari push/ekstrak): ikuti isi file pgo/MODE.
+          if [ "$PGO_MODE" = "auto" ]; then
+            PGO_MODE="$(tr -d '[:space:]' < pgo/MODE 2>/dev/null || true)"
+            PGO_MODE="${PGO_MODE:-OFF}"
+          fi
+          echo "PGO_MODE_USED=$PGO_MODE" >> "$GITHUB_ENV"
           THINLTO_FLAG="OFF"
           if [ "${{ inputs.thinlto }}" = "true" ]; then
             THINLTO_FLAG="ON"
@@ -117,6 +124,10 @@ jobs:
           PGO_ARGS=("-DMSCHARGED_PGO_MODE=$PGO_MODE" "-DMSCHARGED_ENABLE_THINLTO=$THINLTO_FLAG")
           if [ "$PGO_MODE" = "use" ]; then
             PGO_PROFILE_PATH="$PWD/${{ inputs.pgo_profile || 'pgo/default.profdata' }}"
+            if [ ! -f "$PGO_PROFILE_PATH" ] && ls pgo/*.profraw >/dev/null 2>&1; then
+              ANDROID_NDK_HOME="$NDK" bash scripts/merge_pgo.sh pgo
+              PGO_PROFILE_PATH="$PWD/pgo/default.profdata"
+            fi
             if [ ! -f "$PGO_PROFILE_PATH" ]; then
               echo "::error::File profil PGO tidak ditemukan: $PGO_PROFILE_PATH"
               exit 1
@@ -139,6 +150,17 @@ jobs:
 
       - name: Periksa simbol libmain.so dan modul PAL
         run: bash scripts/check_symbols.sh
+
+      - name: Pastikan APK generate benar-benar terinstrumentasi
+        if: env.PGO_MODE_USED == 'generate'
+        run: |
+          BIN="$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          MAIN="$(find recharged/build/android -name libmain.so | head -1)"
+          "$BIN/llvm-readelf" -S -W "$MAIN" > sections.txt
+          "$BIN/llvm-nm" --defined-only "$MAIN" > symbols.txt
+          grep -q __llvm_prf_cnts sections.txt || { echo "::error::libmain.so tidak terinstrumentasi"; exit 1; }
+          grep -q mscharged_pgo_flush symbols.txt || { echo "::error::pgo_runtime tidak ikut ditautkan"; exit 1; }
+          echo "OK: libmain.so terinstrumentasi"
 
       - name: Siapkan keystore (opsional)
         env:
@@ -165,7 +187,7 @@ jobs:
       - name: Unggah APK
         uses: actions/upload-artifact@v4
         with:
-          name: MSCharged-apk
+          name: MSCharged-apk-pgo-${{ env.PGO_MODE_USED }}
           path: ${{ env.APK_NAME }}
 
       - name: Unggah log dan simbol
