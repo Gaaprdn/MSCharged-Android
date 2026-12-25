@@ -1861,6 +1861,12 @@ const bool setWindowSize=true;
         auto* configureGraphicsLevel=reinterpret_cast<void(*)(int)>(
             mscharged::platform::FindNativeModuleSymbol(module,"charged_configure_graphics_level"));
         {
+#if defined(__ANDROID__)
+            // Grafik terakhir yang dipilih di Settings.
+            launch.settings.performance_mode=launch.settings.graphics_preset<=1;
+            if(configureGraphicsLevel) configureGraphicsLevel(launch.settings.graphics_preset);
+            else
+#endif
             if(configurePerformanceMode)
                 configurePerformanceMode(launch.settings.performance_mode);
             const std::string line="Performance mode: "+std::string(launch.settings.performance_mode?"on":"off")
@@ -3994,6 +4000,7 @@ const bool setWindowSize=true;
                 if(launch.settings.fps_overlay_corner==mscharged::overlay::kPerformanceCorners[n])
                     settings.performance_corner=int(n);
             settings.performance_mode=launch.settings.performance_mode;
+            settings.graphics_preset=launch.settings.graphics_preset;
             settings.picture_style=launch.settings.picture=="soft" ? 1 : 0;
             settings.sharp=launch.settings.picture!="clean";
             settings.upscaling_shown=nativeSend && renderResolution!="window";
@@ -7401,9 +7408,12 @@ const bool setWindowSize=true;
 #if defined(__ANDROID__) && defined(MSCHARGED_HAS_GAME_OVERLAY)
                 bool menuActive = hostMenus && hostMenus->IsShown();
                 bool isCutscene = false;
+                bool goalieSave = false; // Mega Strike: minigame kiper
                 if(!menuActive && presenceSnapshot) {
                     ChargedPresenceSnapshot snap{};
-                    if(presenceSnapshot(&snap,sizeof snap) && snap.scene_count>0) {
+                    const bool snapped=presenceSnapshot(&snap,sizeof snap);
+                    goalieSave=snapped && snap.mega_save!=0;
+                    if(snapped && snap.scene_count>0) {
                         menuActive=!(snap.in_match && snap.mode!=2 && !snap.match_menu);
                         if(!menuActive) {
                             // GS_KICKOFF(1), GS_GAMEPLAY(5), GS_OVERTIME(6) = gameplay aktif;
@@ -7414,6 +7424,7 @@ const bool setWindowSize=true;
                     }
                 }
                 mscharged::ui::android_bridge::SetMenuOpen(hostMenus && hostMenus->IsShown());
+                mscharged::ui::android_bridge::SetGoalieSave(goalieSave);
                 if(framePacing) framePacing->SetMenuActive(menuActive);
                 if(const int preset=mscharged::ui::android_bridge::TakeGraphicsPreset(); preset>=0) {
                     const bool perf=(preset<=1);
@@ -7422,6 +7433,13 @@ const bool setWindowSize=true;
                     else if(configurePerformanceMode) configurePerformanceMode(perf);
                     launch.settings.picture=modernPicture="sharp";
                     launch.settings.tv_border=false;
+                    launch.settings.graphics_preset=preset;
+                    try {
+                        mscharged::SaveSettings(launch.config.path,
+                            [preset](mscharged::Settings& s) { s.graphics_preset=preset; });
+                    } catch(const std::exception& error) {
+                        mscharged::platform::SessionLogLine(std::string("Grafik not saved: ")+error.what());
+                    }
                     showPicture();
                     mscharged::platform::SessionLogLine("Display: Grafik preset "+std::to_string(preset)
                         +" (crowd="+(perf ? "off" : "on")
@@ -7906,6 +7924,10 @@ JNIEXPORT jboolean JNICALL Java_id_uji_recharged_NativeBridge_nativeIsInMatch(JN
 JNIEXPORT jboolean JNICALL Java_id_uji_recharged_NativeBridge_nativeIsMenuOpen(JNIEnv*, jclass)
 {
     return mscharged::ui::android_bridge::IsMenuOpen() ? JNI_TRUE : JNI_FALSE;
+}
+JNIEXPORT jboolean JNICALL Java_id_uji_recharged_NativeBridge_nativeIsGoalieSave(JNIEnv*, jclass)
+{
+    return mscharged::ui::android_bridge::IsGoalieSave() ? JNI_TRUE : JNI_FALSE;
 }
 JNIEXPORT jboolean JNICALL Java_id_uji_recharged_NativeBridge_nativeTakeLayoutEditRequest(JNIEnv*, jclass)
 {

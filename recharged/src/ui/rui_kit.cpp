@@ -499,17 +499,13 @@ int DrawFooter(const Painter& p, const Fonts& fonts, float half_width, const Foo
     int under = -1;
     if (right_x0) *right_x0 = half_width - 36.0f;
 
-    // Street2-Android footer credit on the left: "Port by PrdnID" + dark-red v0.3.4 chip.
+    // Footer credit on the left: "MSCharged PRDN Team." + version chip.
     const float creditSize = kSmallSize * 1.15f;
     const float cx = -half_width + 36.0f;
-    const char* prefix = "Port by ";
-    const char* team = "PrdnID";
+    const char* team = "MSCharged PRDN Team.";
     const char* ver = "v0.3.4";
-    p.Text(fonts.small, creditSize, cx, kFooterY, prefix, p.Col(150, 152, 162), 0.0f);
-    const float prefixW = p.TextWidth(fonts.small, creditSize, prefix);
-    p.Text(fonts.row, creditSize, cx + prefixW, kFooterY, team, p.Col(244, 244, 246), 0.0f);
-    const float teamW = p.TextWidth(fonts.row, creditSize, team);
-    const float chipX0 = cx + prefixW + teamW + 18.0f;
+    p.Text(fonts.row, creditSize, cx, kFooterY, team, p.Col(244, 244, 246), 0.0f);
+    const float chipX0 = cx + p.TextWidth(fonts.row, creditSize, team) + 18.0f;
     const float chipW = std::max(88.0f, p.TextWidth(fonts.small, creditSize * 0.9f, ver) + 28.0f);
     p.Rect(chipX0, kFooterY - 19.0f, chipX0 + chipW, kFooterY + 19.0f, p.Col(82, 36, 44), 19.0f);
     p.Text(fonts.small, creditSize * 0.9f, chipX0 + chipW * 0.5f, kFooterY, ver, p.Col(236, 100, 112), 0.5f);
@@ -798,8 +794,11 @@ bool List::Pressed(const Slot& slot, bool right)
 
 void List::Chevron(float mid, bool lit)
 {
-    p_.Text(fonts_.row, kRowSize, rows_.x1 - 24.0f, mid - 2.0f, "\xE2\x80\xBA",
-            lit ? p_.Col(255, 255, 255) : p_.Col(190, 200, 206), 1.0f);
+    // Drawn, not a glyph: the Android font lacks U+203A (it showed as "?").
+    const float x = rows_.x1 - 26.0f;
+    const ImU32 ink = lit ? p_.Col(255, 255, 255) : p_.Col(190, 200, 206);
+    p_.draw->AddLine(p_.At(x - 8.0f, mid - 9.0f), p_.At(x, mid), ink, 3.0f * p_.s);
+    p_.draw->AddLine(p_.At(x, mid), p_.At(x - 8.0f, mid + 9.0f), ink, 3.0f * p_.s);
 }
 
 void List::Help(const char* about, bool lit)
@@ -1120,7 +1119,7 @@ bool List::TitlePlate(const char* label, std::uint32_t colour, std::optional<std
     return enabled && Pressed(slot, false);
 }
 
-bool List::Row(const char* label, const char* value, const char* about)
+bool List::Row(const char* label, const char* value, const char* about, bool chevron)
 {
     const Slot slot = ValueRow(label, about);
     const float mid = (slot.top + slot.bottom) * 0.5f;
@@ -1130,8 +1129,8 @@ bool List::Row(const char* label, const char* value, const char* about)
     const float full = value ? p_.TextWidth(fonts_.row, kRowSize * 0.9f, value) : 0.0f;
     const float size = full > room && full > 0.0f ? kRowSize * 0.9f * std::max(0.6f, room / full) : kRowSize * 0.9f;
     p_.Text(fonts_.row, size, rows_.x1 - 56.0f, mid, value, Orange(p_), 1.0f);
-    Chevron(mid, slot.lit);
-    return Pressed(slot, true);
+    if (chevron) Chevron(mid, slot.lit);
+    return Pressed(slot, true) && chevron;
 }
 
 namespace

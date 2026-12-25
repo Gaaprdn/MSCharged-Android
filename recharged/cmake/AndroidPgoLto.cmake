@@ -10,7 +10,7 @@ set(MSCHARGED_PGO_PROFILE "" CACHE FILEPATH "Path to merged LLVM .profdata file 
 option(MSCHARGED_ENABLE_THINLTO "Enable ThinLTO (-flto=thin) for Android builds" OFF)
 
 # Kumpulkan library statis/objek yang ikut ditautkan ke sebuah target (libmain.so).
-# Modul game (recharged_game_*.so) tidak ikut karena bukan dependensi tautan.
+# Modul game (recharged_game_*.so) diproses terpisah di _mscharged_pgo_game_modules.
 function(_mscharged_collect_linked_libs target out_var)
     set(_queue ${target})
     set(_seen "")
@@ -47,6 +47,49 @@ function(_mscharged_collect_linked_libs target out_var)
         endforeach()
     endwhile()
     set(${out_var} "${_libs}" PARENT_SCOPE)
+endfunction()
+
+# PGO untuk modul game: isi gameplay dan render ada di sini, bukan di libmain.so.
+# Tiap .so punya penghitung profil sendiri, jadi ditulis ke pgo_game_<pid>.profraw.
+function(_mscharged_pgo_game_modules mode main_targets)
+    if(mode STREQUAL "generate")
+        add_library(mscharged_pgo_game_runtime OBJECT "${CMAKE_SOURCE_DIR}/src/platform/android/pgo_runtime.cpp")
+        set_target_properties(mscharged_pgo_game_runtime PROPERTIES POSITION_INDEPENDENT_CODE ON)
+        target_compile_features(mscharged_pgo_game_runtime PRIVATE cxx_std_20)
+        target_compile_definitions(mscharged_pgo_game_runtime PRIVATE
+            MSCHARGED_PGO_GENERATE=1 MSCHARGED_PGO_PREFIX="pgo_game")
+        target_compile_options(mscharged_pgo_game_runtime PRIVATE -fprofile-generate)
+    endif()
+
+    set(_done ${main_targets})
+    get_property(_all DIRECTORY "${CMAKE_SOURCE_DIR}" PROPERTY BUILDSYSTEM_TARGETS)
+    foreach(_module IN LISTS _all)
+        # Ditandai oleh mscharged_optimize_game_module_port_sources.
+        get_target_property(_is_game ${_module} MSCHARGED_PORT_SOURCES_O2)
+        if(NOT _is_game)
+            continue()
+        endif()
+        message(STATUS "Android PGO: modul game ${_module} (${mode})")
+        _mscharged_collect_linked_libs(${_module} _libs)
+        foreach(_t IN ITEMS ${_module} ${_libs})
+            if(_t IN_LIST _done)
+                continue()
+            endif()
+            list(APPEND _done ${_t})
+            if(mode STREQUAL "generate")
+                target_compile_options(${_t} PRIVATE -fprofile-generate)
+            else()
+                target_compile_options(${_t} PRIVATE
+                    "-fprofile-use=${MSCHARGED_PGO_PROFILE}"
+                    -Wno-profile-instr-out-of-date
+                    -Wno-profile-instr-unprofiled)
+            endif()
+        endforeach()
+        if(mode STREQUAL "generate")
+            target_link_options(${_module} PRIVATE -fprofile-generate)
+            target_link_libraries(${_module} PRIVATE mscharged_pgo_game_runtime)
+        endif()
+    endforeach()
 endfunction()
 
 function(mscharged_apply_android_pgo_lto)
@@ -92,6 +135,10 @@ function(mscharged_apply_android_pgo_lto)
         endforeach()
     elseif(NOT _pgo_mode STREQUAL "off" AND NOT _pgo_mode STREQUAL "")
         message(FATAL_ERROR "Invalid MSCHARGED_PGO_MODE='${MSCHARGED_PGO_MODE}'. Expected OFF, generate, or use.")
+    endif()
+
+    if(_pgo_mode STREQUAL "generate" OR _pgo_mode STREQUAL "use")
+        _mscharged_pgo_game_modules("${_pgo_mode}" "${_targets}")
     endif()
 
     if(MSCHARGED_ENABLE_THINLTO)

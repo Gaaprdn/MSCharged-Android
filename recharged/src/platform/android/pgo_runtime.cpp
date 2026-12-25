@@ -13,7 +13,12 @@ void __llvm_profile_set_filename(const char* name);
 int __llvm_profile_write_file(void);
 }
 
-extern "C" void mscharged_pgo_flush() {
+#ifndef MSCHARGED_PGO_PREFIX
+#define MSCHARGED_PGO_PREFIX "pgo"
+#endif
+
+// hidden: libmain.so dan modul game masing-masing menulis penghitungnya sendiri.
+extern "C" __attribute__((visibility("hidden"))) void mscharged_pgo_flush() {
   static std::mutex mutex;
   const std::lock_guard<std::mutex> lock(mutex);
   const int rc = __llvm_profile_write_file();
@@ -27,7 +32,8 @@ __attribute__((constructor)) void mscharged_pgo_init() {
   static char path[512];
   const char* home = std::getenv("HOME");
   // Tanpa %m: setiap penulisan menimpa file dengan hitungan kumulatif.
-  std::snprintf(path, sizeof path, "%s/logs/pgo_%d.profraw", home ? home : ".",
+  std::snprintf(path, sizeof path, "%s/logs/%s_%d.profraw", home ? home : ".",
+                MSCHARGED_PGO_PREFIX,
                 static_cast<int>(getpid()));
   __llvm_profile_set_filename(path);
   std::fprintf(stderr, "PGO: aktif, menulis ke %s\n", path);

@@ -229,19 +229,21 @@ void DrawDisplay(const PageModel& model, List& list, PageActions& actions)
     }
 #if defined(__ANDROID__)
     list.Caption("TAMPILAN");
+    if (settings.pictures.size() > 1)
+        if (const auto picked = list.Choice("Rasio Layar", settings.pictures, settings.picture,
+                                            "16:9 = rasio asli (ada bar hitam di layar lebar), Stretch = penuh selayar."))
+            actions.setting = GameSettingChange{GameSetting::Picture, *picked};
     if (!settings.resolutions.empty())
         if (const auto picked = list.Choice("Resolusi", settings.resolutions, settings.resolution,
                                             "Original = 480p bawaan Wii, Native = resolusi layar device. Cutscene/selebrasi otomatis DRS maks 720p."))
             actions.setting = GameSettingChange{GameSetting::Resolution, *picked};
     {
         static const std::vector<std::string> kGraphicsOptions{"Very Low", "Low", "Medium", "Original", "Max"};
-        static int gfxIdx = 3; // Default: Original (performance mode off)
         if (const auto picked = list.Choice(
-                "Grafik", kGraphicsOptions, gfxIdx,
+                "Grafik", kGraphicsOptions, settings.graphics_preset,
                 "Very Low = semua off (clean), Low = semua off (sharp), Medium = penonton ON (efek berat off), Original = bawaan game, Max = full detail."))
         {
-            gfxIdx = *picked;
-            android_bridge::RequestGraphicsPreset(gfxIdx);
+            android_bridge::RequestGraphicsPreset(*picked);
         }
     }
 #else
@@ -2768,16 +2770,18 @@ void DrawPage(PageId id, int category, const std::string& key, const PageModel& 
         else if (category == kSettingsCredits)
         {
             list.Caption("CREDITS");
-            list.Row("PORT TEAM", "PrdnID");
-            list.Row("PORTED", "N Yoga P");
-            list.Row("RECOMPILER AND RUNTIME", "TGP482");
-            list.Row("LIBRARIES", "SDL, glslang, toml++, Dear ImGui");
-            list.Row("XBOX REFERENCES", "xemu, Cxbx-Reloaded");
-            list.Row("VERSION", "0.3.4");
+            list.Info("PORT TEAM", "PRDN Team");
+            list.Info("PORTED", "N Yoga P");
+            list.Info("PLATFORM LAYER", "Aurora (Luke Street), Dawn, PRDN Patch");
+            list.Info("LIBRARIES", "SDL, Dear ImGui, nod, FreeType");
+            list.Info("ONLINE & RANKED", "MarioStrikers.gg");
+            list.Info("ORIGINAL GAME", "Next Level Games, Nintendo");
+            list.Info("OPTIMIZATION", "PGO + ThinLTO");
+            list.Info("VERSION", "0.3.4");
             list.Caption("CONTRIBUTORS");
-            list.Row("CODING ASSISTANT", "Claude");
-            list.Row("BUILD & RELEASE", "GitHub");
-            list.Row("GRAPHIC DESIGN", "Gemini");
+            list.Info("CODING ASSISTANT", "Claude & Antigravity");
+            list.Info("BUILD & RELEASE", "GitHub");
+            list.Info("GRAPHIC DESIGN", "Gemini");
         }
         else DrawDisplay(model, list, actions);
         break;

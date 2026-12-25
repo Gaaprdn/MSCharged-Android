@@ -32,6 +32,7 @@ struct GameSettingsModel
     bool performance_numbers = false; // FPS, GPU and CPU over the picture
     int performance_corner = 1;       // kPerformanceCorners' order: top left, top right, ...
     bool performance_mode = false;    // lighter stadiums, from the next match
+    int graphics_preset = 3;          // Android Grafik: 0 Very Low .. 4 Max
     // The picture's style: 0 modern, 1 the original TV's; modern pictures
     // drawn at another size than the window are smooth or sharp
     // (upscaling_shown), the TV's has its border or not.

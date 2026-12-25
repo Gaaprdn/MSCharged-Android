@@ -375,7 +375,9 @@ public:
     bool Plate(const char* label, const char* about = nullptr, bool enabled = true, const char* value = nullptr,
                bool ticked = false);
     // A row whose value is text, pressed as a plate (a page beside).
-    bool Row(const char* label, const char* value, const char* about = nullptr);
+    bool Row(const char* label, const char* value, const char* about = nullptr, bool chevron = true);
+    // A row that only shows a value: no chevron, nothing to press.
+    void Info(const char* label, const char* value) { Row(label, value, nullptr, false); }
     // A line the keyboard types into: its label at the left, `text` in a box
     // at the right (`placeholder` greyed while it is empty), the caret while
     // lit. What is typed (Input::typed, erase) goes in wherever the lit item

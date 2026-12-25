@@ -100,6 +100,8 @@ struct Settings
 #else
     bool performance_mode = false;
 #endif
+    // display.graphics_preset: Android Grafik choice, 0 Very Low .. 4 Max.
+    int graphics_preset = 3;
     // display.antialiasing: off, fxaa, 4x (multisampling of the game's frame),
     // 4x_fxaa or 4x_ssaa (supersampling); see kAntialiasingChoices.
 #if defined(__SWITCH__) || defined(__ANDROID__)

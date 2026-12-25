@@ -90,6 +90,7 @@ Values Encode(const Settings& s)
             {"display.remember_window", s.remember_window ? "true" : "false"}, {"display.position", s.position},
             {"display.performance_mode", s.performance_mode ? "true" : "false"},
             {"display.antialiasing", s.antialiasing}, {"display.resolution", s.resolution},
+            {"display.graphics_preset", std::to_string(s.graphics_preset)},
             {"audio.master_volume", std::to_string(s.master_volume)},
             {"audio.mute", s.mute ? "true" : "false"},
             {"controls.player1", s.players[0]}, {"controls.player2", s.players[1]},
@@ -267,6 +268,7 @@ Settings Decode(const Values& values, bool builtin = false)
     // saved by an older build must not keep it on.
     boolean("display.performance_mode", s.performance_mode);
 #endif
+    number("display.graphics_preset", s.graphics_preset, 0, 4);
     choice("display.antialiasing", s.antialiasing, {"off", "fxaa", "4x", "4x_fxaa", "4x_ssaa"});
     choice("display.resolution", s.resolution, {"window", "native", "560p", "720p", "920p", "1080p", "2x", "3x", "4x"});
 #if defined(__ANDROID__)

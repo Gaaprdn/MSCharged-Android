@@ -127,6 +127,10 @@ inline FramePacing DecideFramePacing(const FrameRate& rate, double display_hz, b
     FramePacing pacing;
     if (rate.kind == FrameRate::Kind::Original) return pacing;
     pacing.host_paced = true;
+#if defined(__ANDROID__)
+    // Android bisa melaporkan 45 Hz sesaat; jangan jadikan itu batas FPS.
+    if (display_hz > 0.0 && display_hz < 59.0) display_hz = 60.0;
+#endif
     const bool known = KnownRefreshRate(display_hz);
     switch (rate.kind)
     {

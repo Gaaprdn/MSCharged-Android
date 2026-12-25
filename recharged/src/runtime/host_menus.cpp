@@ -1454,7 +1454,7 @@ bool HostMenus::DrawTopPage(const Tv& tv, const ui::Fonts& fonts, const ui::Inpu
             ui::DrawBoardFooter(tv.screen, fonts, tv.half, page.list.own_x0, page.list.own_x1, *page.list.own,
                                 buttons[0].label);
         else if (pauseUnder) buttons[count++] = {texts::T("menus.footer.resume"), true};
-        else if (RechargedOpen()) buttons[count++] = {texts::T("menus.footer.close"), true};
+        else if (RechargedOpen()) buttons[count++] = {page.id == ui::PageId::Settings ? "APPLY" : texts::T("menus.footer.close"), true};
         under = ui::DrawFooter(tv.screen, fonts, tv.half, buttons, count, in.pointer, in.pointer_shown, &footerRight);
     }
     // The party bar (2v2) before the way on: the members (a click: their
