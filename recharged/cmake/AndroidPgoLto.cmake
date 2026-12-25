@@ -101,6 +101,16 @@ function(mscharged_apply_android_pgo_lto)
     if(NOT TARGET mscharged)
         return()
     endif()
+
+    # Semua mode: modul game wajib memuat DesireUpdate::operator=<int>. Tanpa ini
+    # build yang tidak meng-inline-nya (PGO) memanggil stub abort() (FC).
+    get_property(_dir_targets DIRECTORY "${CMAKE_SOURCE_DIR}" PROPERTY BUILDSYSTEM_TARGETS)
+    foreach(_module IN LISTS _dir_targets)
+        get_target_property(_is_game ${_module} MSCHARGED_PORT_SOURCES_O2)
+        if(_is_game)
+            target_sources(${_module} PRIVATE "${CMAKE_SOURCE_DIR}/src/platform/android/desire_update_inst.cpp")
+        endif()
+    endforeach()
     _mscharged_collect_linked_libs(mscharged _libs)
     set(_targets mscharged ${_libs})
     if(NOT _pgo_mode STREQUAL "off" OR MSCHARGED_ENABLE_THINLTO)

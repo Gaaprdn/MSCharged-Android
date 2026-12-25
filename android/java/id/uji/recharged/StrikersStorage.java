@@ -48,6 +48,13 @@ public final class StrikersStorage {
             File outDir = logsDir();
             File src = new File(internalLogs, "recharged.log");
             if (src.isFile()) copyFile(src, new File(outDir, "recharged.log"));
+            // Profil PGO (mode generate) agar bisa diambil dari PrdnID/Strikers/logs.
+            File[] files = internalLogs.listFiles();
+            if (files != null) {
+                for (File f : files) {
+                    if (f.getName().endsWith(".profraw")) copyFile(f, new File(outDir, f.getName()));
+                }
+            }
         } catch (Throwable t) {
             android.util.Log.e("Recharged", "copyRechargedLog", t);
         }
