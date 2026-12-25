@@ -681,4 +681,6 @@ if(ANDROID)
     set_source_files_properties(
         "${CMAKE_BINARY_DIR}/prepared/mscharged-decomp/source/src/Game/Physics/PhysicsPatch.cpp"
         PROPERTIES COMPILE_OPTIONS "-include;${CMAKE_SOURCE_DIR}/android_fpclassify.h")
+    include(cmake/AndroidPgoLto.cmake)
+    mscharged_apply_android_pgo_lto()
 endif()
