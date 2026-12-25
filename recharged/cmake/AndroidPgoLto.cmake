@@ -17,21 +17,14 @@ function(mscharged_apply_android_pgo_lto)
     string(TOLOWER "${MSCHARGED_PGO_MODE}" _pgo_mode)
     set(_targets "")
     foreach(_candidate IN ITEMS
-            mscharged
-            mscharged_original_frontend_module_eu
-            mscharged_original_frontend_module_us
-            mscharged_original_frontend_module_jp
-            mscharged_original_frontend_module_kr)
+            mscharged)
         if(TARGET ${_candidate})
             list(APPEND _targets ${_candidate})
-            if(_candidate MATCHES "^mscharged_original_frontend_module_")
-                target_sources(${_candidate} PRIVATE "${CMAKE_SOURCE_DIR}/src/platform/android/desire_update_inst.cpp")
-            endif()
         endif()
     endforeach()
 
     if(_pgo_mode STREQUAL "generate")
-        message(STATUS "Android PGO: generate (instrumenting libmain.so and game module)")
+        message(STATUS "Android PGO: generate (instrumenting libmain.so / Aurora)")
         foreach(_t IN LISTS _targets)
             target_sources(${_t} PRIVATE "${CMAKE_SOURCE_DIR}/src/platform/android/pgo_runtime.cpp")
             target_compile_definitions(${_t} PRIVATE MSCHARGED_PGO_GENERATE=1)
