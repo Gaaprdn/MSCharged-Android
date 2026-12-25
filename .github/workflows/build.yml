@@ -4,6 +4,26 @@ name: build
 
 on:
   workflow_dispatch:
+    inputs:
+      pgo_mode:
+        description: "Mode PGO Android (OFF, generate, atau use)"
+        required: false
+        default: "OFF"
+        type: choice
+        options:
+          - "OFF"
+          - "generate"
+          - "use"
+      thinlto:
+        description: "Aktifkan ThinLTO (-flto=thin)"
+        required: false
+        default: false
+        type: boolean
+      pgo_profile:
+        description: "Path file .profdata (wajib jika pgo_mode=use)"
+        required: false
+        default: "pgo/default.profdata"
+        type: string
   workflow_run:
     workflows: [ekstrak]
     types: [completed]
@@ -89,6 +109,21 @@ jobs:
           export AR_aarch64_linux_android="$BIN/llvm-ar"
           export CFLAGS_aarch64_linux_android="--target=aarch64-linux-android33"
           export CXXFLAGS_aarch64_linux_android="--target=aarch64-linux-android33"
+          PGO_MODE="${{ inputs.pgo_mode || 'OFF' }}"
+          THINLTO_FLAG="OFF"
+          if [ "${{ inputs.thinlto }}" = "true" ]; then
+            THINLTO_FLAG="ON"
+          fi
+          PGO_ARGS=("-DMSCHARGED_PGO_MODE=$PGO_MODE" "-DMSCHARGED_ENABLE_THINLTO=$THINLTO_FLAG")
+          if [ "$PGO_MODE" = "use" ]; then
+            PGO_PROFILE_PATH="$PWD/${{ inputs.pgo_profile || 'pgo/default.profdata' }}"
+            if [ ! -f "$PGO_PROFILE_PATH" ]; then
+              echo "::error::File profil PGO tidak ditemukan: $PGO_PROFILE_PATH"
+              exit 1
+            fi
+            PGO_ARGS+=("-DMSCHARGED_PGO_PROFILE=$PGO_PROFILE_PATH")
+          fi
+          echo "Konfigurasi PGO: mode=$PGO_MODE, thinlto=$THINLTO_FLAG"
           cmake -S recharged --preset release -B recharged/build/android \
             -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-33 \
@@ -97,6 +132,7 @@ jobs:
             -DANDROID_ALLOW_UNDEFINED_SYMBOLS=ON \
             -DANDROID_ALLOW_UNDEFINED_VERSION_SCRIPT_SYMBOLS=ON \
             -DMSCHARGED_BUILD_GX_CHECK=OFF \
+            "${PGO_ARGS[@]}" \
             "-DCMAKE_CXX_STANDARD_LIBRARIES=-latomic -lm -lz" \
             -DRust_CARGO_TARGET=aarch64-linux-android 2>&1 | tee configure.log
           cmake --build recharged/build/android --parallel 3 -- -k 0 2>&1 | tee build.log
