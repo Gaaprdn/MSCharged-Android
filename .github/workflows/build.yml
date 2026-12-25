@@ -118,7 +118,8 @@ jobs:
           fi
           echo "PGO_MODE_USED=$PGO_MODE" >> "$GITHUB_ENV"
           THINLTO_FLAG="OFF"
-          if [ "${{ inputs.thinlto }}" = "true" ]; then
+          # Build otomatis dengan profil selalu memakai ThinLTO juga.
+          if [ "${{ inputs.thinlto }}" = "true" ] || { [ "${{ github.event_name }}" != "workflow_dispatch" ] && [ "$PGO_MODE" = "use" ]; }; then
             THINLTO_FLAG="ON"
           fi
           PGO_ARGS=("-DMSCHARGED_PGO_MODE=$PGO_MODE" "-DMSCHARGED_ENABLE_THINLTO=$THINLTO_FLAG")
