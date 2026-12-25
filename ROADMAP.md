@@ -1,6 +1,6 @@
 # Roadmap Performa MSCharged Android
 
-_Terakhir diperbarui: 2026-12-25 (berdasarkan repo commit `012e36d` + branch lokal `fase2-pgo-thinlto` commit `43457d9`)_
+_Terakhir diperbarui: 2026-12-25 (berdasarkan repo `origin/main` commit `feb5fd8`)_
 
 ## Target
 - 60 FPS stabil (waktu frame di bawah 16,7 ms) saat pertandingan ramai.
@@ -19,32 +19,41 @@ _Terakhir diperbarui: 2026-12-25 (berdasarkan repo commit `012e36d` + branch lok
 
 Kesimpulan sementara: hambatan utama di CPU. Sesi ini memakai layar 45 Hz, vsync mati, dan performance mode aktif, jadi perlu diukur ulang.
 
-> Catatan tes terbaru (`012e36d`, `recharged-73p2sn.log`): 656 pipeline siap dengan `0 demand misses`, match 3:13 selesai dan keluar bersih tanpa crash, namun layar masih `45.00 Hz`, `vsync off`, dan frame timing tercatat `fewer than two frames recorded`.
+## Hasil ukur terbaru (`frame-times_20261224_*.csv`, match saja `arena != Menus`)
+| Sesi CSV | Frame match | FPS | p50 | p90 | p99 | game CPU | FIFO | parse wait | GPU wait | Pipe baru |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `113301_9549` | 3.937 | **59,0** | **16,7** | 20,4 | 28,6 | 9,57 | 4,12 | 3,06 | 0,04 | 0 |
+| `113934_11939` | 11.423 | **59,5** | **16,7** | 19,8 | 23,3 | 9,25 | 3,91 | 2,38 | 0,23 | 3 |
+| `135021_21463` | 6.259 | **59,3** | **16,7** | **18,5** | **23,5** | **8,45** | **2,45** | **1,38** | **0,03** | **0** |
 
 ## Fase 0: Ambil source Aurora
 - [x] Tambahkan step upload artifact `aurora-patched` di akhir `.github/workflows/build.yml` (commit `24a18ac`).
 - [x] Jalankan **Actions → build**, lalu unduh artifact `aurora-patched` (`aurora-patched_(1)-8ksiec.zip`, 383 file; `lib/gx/decode_memo.hpp` terkonfirmasi sudah masuk).
 
 ## Fase 1: Ukur ulang
-- [ ] Layar 60 Hz, hemat baterai mati, HP dingin, pengaturan sama di setiap tes.
-- [ ] Rekam pertandingan minimal 3 menit, termasuk Mega Strike.
-- [ ] Simpan `frame-times_*.csv`, `recharged.log`, dan catatan RAM awal/akhir.
-  - _Catatan: di APK `012e36d`, `frame-times_*.csv` tidak muncul di `PrdnID/Strikers/logs/` karena `StrikersStorage.copyRechargedLog()` belum menyalinnya. Sudah diperbaiki di branch lokal `fase2-pgo-thinlto` (`43457d9`). Cek juga isi CSV nanti karena log `012e36d` mencatat `fewer than two frames recorded`._
+- [x] `StrikersStorage.copyRechargedLog()` sudah menyalin `frame-times_*.csv` dan `*.profraw` ke `PrdnID/Strikers/logs/` (commit `89796f9`).
+- [x] Data CSV match > 3 menit sudah terkumpul (`113934`: 11.423 frame, 59,5 FPS; `135021`: 6.259 frame, 59,3 FPS).
+- [ ] Ulangi tes dengan layar terkunci **60 Hz**, hemat baterai mati, HP dingin, dan catat RAM awal/akhir (log terbaru masih terbaca mode `45.00 Hz` dengan `vsync off`).
 
 ## Fase 2: PGO + ThinLTO
 - [x] Siapkan infrastruktur CMake, runtime flush profil, dan skrip merge (`AndroidPgoLto.cmake`, `pgo_runtime.cpp`, `scripts/merge_pgo.sh` di commit `012e36d`).
-- [x] Perbaiki target modul game asli (`mscharged_original_frontend_module_eu/_us/_jp/_kr`, bukan hanya `mscharged_original_loading_module`), salin otomatis `*.profraw`, dan tambah input `workflow_dispatch` (`pgo_mode`, `thinlto`, `pgo_profile`) di `.github/workflows/build.yml` (branch lokal `fase2-pgo-thinlto`, commit `43457d9`).
-- [ ] Push perubahan ke GitHub (termasuk `.github/workflows/build.yml`).
-- [ ] Buat build instrumentasi (`pgo_mode: generate`, `thinlto: false`), mainkan beberapa pertandingan (keluar normal via `QUIT RECHARGED`), ambil `pgo_*.profraw` dari `PrdnID/Strikers/logs/`.
-- [ ] Gabungkan profil dengan `scripts/merge_pgo.sh` menjadi `pgo/default.profdata`, lalu upload ke repo.
-- [ ] Build ulang dengan profil (`pgo_mode: use`, `thinlto: true`), lalu bandingkan p50 dan p90.
+- [x] Tambah input `workflow_dispatch` (`pgo_mode`, `thinlto`, `pgo_profile`) di `.github/workflows/build.yml` (`83d6c44`) dan salin otomatis `*.profraw` di `StrikersStorage.java` (`89796f9`).
+- [x] Build instrumentasi `pgo_mode: generate` **sukses** (`feb5fd8`) dengan cakupan target `mscharged` saja (ternyata **tidak** mencakup Aurora/GX/FIFO; lihat di bawah).
+  - _Catatan: instrumentasi `recharged_game_eu.so` sementara ditunda karena `-fprofile-generate` pada modul game memunculkan simbol undefined `DesireUpdate& DesireUpdate::operator=<int>(int)` (`_ZN12DesireUpdateaSIiEERS_T_`) yang ditangkap stub `abort()` di `libstubs.so`._
+- [x] Tes pertama Build 1 (`feb5fd8`, 2026-12-25): match 2:32 selesai tanpa crash di layar 60 Hz, tetapi **tidak menghasilkan data**. Penyebab (dari membaca kode): `std::_Exit` melewati penulisan `.profraw`; pencatatan frame Android tertahan `IsFrameLogEnabled()` yang selalu `false`; flag PGO hanya mengenai sumber target `mscharged`, bukan library statisnya (Aurora dan runtime).
+- [~] Perbaikan ketiganya sudah ditulis, **belum teruji lewat build**. CI juga bisa menggabungkan `pgo/*.profraw` sendiri saat `pgo_mode: use`.
+- [ ] Build `pgo_mode: generate` (manual), lalu pastikan `configure.log` memuat baris `Android PGO/LTO:` berisi target `aurora_*`.
+- [~] Profil kini juga ditulis tiap 30 detik; CI memeriksa instrumentasi; mode build push diatur lewat `pgo/MODE` (belum teruji).
+- [ ] Pasang APK hasil build tersebut, mainkan beberapa pertandingan (60 Hz, termasuk Mega Strike), keluar normal via **`QUIT RECHARGED`**, lalu ambil `pgo_*.profraw` dari `PrdnID/Strikers/logs/`.
+- [ ] Upload `pgo_*.profraw` ke folder `pgo/` di repo (penggabungan dilakukan CI).
+- [ ] Build ulang dengan profil (`pgo_mode: use`, `thinlto: true`), lalu bandingkan p50 dan p90 terhadap hasil `135021` (59,3 FPS, p50 16,7 / p90 18,5 ms).
 
-Catatan: kode game ada di modul terpisah (`recharged_game_eu.so`), dan target tersebut sudah dimasukkan di `AndroidPgoLto.cmake` pada branch `fase2-pgo-thinlto`.
+_Catatan tambahan: CI saat ini masih membangun ke-4 modul region (`_us`, `_eu`, `_jp`, `_kr`) padahal Android hanya mengemas `recharged_game_eu.so` — bisa dipangkas nanti agar build jauh lebih cepat._
 
 ## Fase 3: Port `decode_memo` dari B2H
 - [x] Sambungkan `decode_memo.hpp` ke `command_processor.cpp` dan `gx.cpp` sebagai patch baru di `recharged/patches/aurora/` (`0139-memoize-gx-array-rebind-and-bind-group-lookup.patch`, commit `012e36d`).
 - [x] Periksa apakah patch MSCharged sudah punya optimasi serupa (sudah dicatat di header patch `0139`: XF register sudah ditangani di `store_xf_f32()`, `SourceDigestMemo` sengaja dilewati agar tidak berisiko tekstur basi; patch FIFO `0005`, `0007`, `0008`, `0010` dari `aurora-switch` juga sudah diport sebagai `0140` dan `0141`).
-- [ ] Bandingkan waktu "reading GX commands" (dengan CSV frame-time 60 Hz yang valid) dan pastikan grafis tidak rusak.
+- [~] Waktu FIFO turun dari patokan awal **6,67 ms** menjadi **2,45 ms** (`135021`); tinggal konfirmasi grafis tidak rusak di build terbaru (`feb5fd8`).
 
 ## Fase 4: Sisa hambatan
 - [ ] Selidiki thread game saat frame 45-55 ms.

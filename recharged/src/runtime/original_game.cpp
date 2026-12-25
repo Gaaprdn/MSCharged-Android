@@ -7641,11 +7641,7 @@ const bool setWindowSize=true;
                 // Keep the GX FIFO buffer at about one frame when the processor has
                 // caught up, instead of growing it to the full-drain limit below.
                 aurora::gx::fifo::rebase_if_caught_up();
-#if defined(__ANDROID__)
-                const bool logFrameNow=frameTiming && mscharged::ui::android_bridge::IsFrameLogEnabled();
-#else
                 const bool logFrameNow=frameTiming!=nullptr;
-#endif
                 if(logFrameNow)frameTiming->BeginFrame();
                 frame(delta);
                 observeOptions(); observeBoot(); observePresence(); observeCompetitive(); observeDraft(); observeRanked(); observeNetplay(); observeOnlineMatch(); observeReplays(); AuroraGXEndDrawReceipt(); ++frames;
