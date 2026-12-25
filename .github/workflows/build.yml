@@ -149,3 +149,11 @@ jobs:
             sumber-startup
             apk.log
           if-no-files-found: warn
+
+      - name: Unggah source Aurora
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aurora-patched
+          path: recharged/build/android/prepared/aurora/source
+          if-no-files-found: warn
