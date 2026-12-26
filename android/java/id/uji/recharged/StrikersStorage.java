@@ -15,7 +15,10 @@ public final class StrikersStorage {
         return d;
     }
     public static boolean hasAllFilesAccess() {
-        return Environment.isExternalStorageManager();
+        if (Build.VERSION.SDK_INT >= 30) return Environment.isExternalStorageManager();
+        // Di bawah Android 11: cukup bila folder bisa ditulis (izin diminta launcher).
+        File dir = baseDir();
+        return (dir.isDirectory() || dir.mkdirs()) && dir.canWrite();
     }
     private static boolean isDiscExt(String name) {
         String lower = name.toLowerCase(java.util.Locale.ROOT);
@@ -86,7 +89,7 @@ public final class StrikersStorage {
             for (String line; (line = r.readLine()) != null; ) log.append(line).append('\n');
         }
         ActivityManager am = ctx.getSystemService(ActivityManager.class);
-        if (am != null) {
+        if (am != null && Build.VERSION.SDK_INT >= 30) {
             for (ApplicationExitInfo x : am.getHistoricalProcessExitReasons(null, 0, 5))
                 log.append("EXIT ").append(x.toString()).append('\n');
         }

@@ -42,7 +42,7 @@ Proyek ini membawa **Mario Strikers Charged** versi Wii ke Android. Ini **bukan 
 
 | Komponen | Minimum | Disarankan |
 | :--- | :---: | :---: |
-| Android | 13&nbsp;(API&nbsp;33) | 14&nbsp;atau&nbsp;baru |
+| Android | 8.0&nbsp;(API&nbsp;26) | 13&nbsp;atau&nbsp;baru |
 | Arsitektur | ARM64 | ARM64 |
 | Grafis | Vulkan&nbsp;1.1 | Vulkan&nbsp;1.3 |
 | RAM | 6&nbsp;GB | 8&nbsp;GB+ |

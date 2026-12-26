@@ -87,6 +87,10 @@ _Catatan tambahan: CI saat ini masih membangun ke-4 modul region (`_us`, `_eu`, 
 - [~] Link Telegram di dialog Unlock all menjadi `t.me/PrdnID`.
 - [ ] Build ulang (tahap link, Java, dan kemas APK belum pernah tercapai).
 
+### Android 8+ (2026-12-26)
+- [~] `minSdk` 26, target NDK `android-26`, izin penyimpanan untuk Android 8-10, `backtrace()` hanya API 33+. Belum teruji build.
+- [ ] Uji di HP Android 8-12; GPU harus mendukung Vulkan 1.1.
+
 ## Fase 4: Sisa hambatan
 - [ ] Selidiki thread game saat frame 45-55 ms.
 - [ ] `rgba8_tile` hanya jika profil menunjukkan konversi tekstur berat.

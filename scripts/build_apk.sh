@@ -27,12 +27,12 @@ cp -r android/java apk/java
 cp android/AndroidManifest.xml apk/AndroidManifest.xml
 
 python3 scripts/generate_stubs.py
-"$BIN/aarch64-linux-android33-clang++" -shared -fPIC apk/stubs.cpp -o apk/lib/arm64-v8a/libstubs.so -llog -Wl,-z,global -static-libstdc++
+"$BIN/aarch64-linux-android26-clang++" -shared -fPIC apk/stubs.cpp -o apk/lib/arm64-v8a/libstubs.so -llog -Wl,-z,global -static-libstdc++
 cp "$MAIN" "$EU" "$TC/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" apk/lib/arm64-v8a/
 "$BIN/llvm-strip" --strip-unneeded apk/lib/arm64-v8a/*.so
 
 javac -source 11 -target 11 -classpath "$JAR" -d apk/classes $(find "$SDLJAVA" apk/java -name '*.java')
-"$BT/d8" --min-api 33 --lib "$JAR" --output apk/dex $(find apk/classes -name '*.class')
+"$BT/d8" --min-api 26 --lib "$JAR" --output apk/dex $(find apk/classes -name '*.class')
 # Katalog shader bawaan: tanpa ini shader baru dikompilasi saat bermain (patah-patah).
 mkdir -p android/assets/graphics
 python3 -B recharged/tools/pipeline_catalog.py \

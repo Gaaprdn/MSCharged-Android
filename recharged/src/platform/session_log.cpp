@@ -51,7 +51,8 @@
 #if defined(__APPLE__)
 #include <sys/sysctl.h>
 #endif
-#if __has_include(<execinfo.h>)
+// Android baru punya backtrace() mulai API 33.
+#if __has_include(<execinfo.h>) && (!defined(__ANDROID__) || __ANDROID_API__ >= 33)
 #include <execinfo.h>
 #define MSCHARGED_HAS_BACKTRACE 1
 #endif

@@ -132,7 +132,21 @@ public class LauncherActivity extends Activity {
         } catch (Throwable ignored) {}
     }
 
+    @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        if (splash != null) {
+            splash.dismiss();
+            splash = null;
+        }
+        showSplash();
+    }
+
     private void requestAllFilesAccess() {
+        if (android.os.Build.VERSION.SDK_INT < 30) {
+            requestPermissions(new String[] {android.Manifest.permission.READ_EXTERNAL_STORAGE,
+                    android.Manifest.permission.WRITE_EXTERNAL_STORAGE}, 1);
+            return;
+        }
         try {
             startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
                     Uri.parse("package:" + getPackageName())));

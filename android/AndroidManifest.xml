@@ -1,8 +1,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="recomp.PrdnID.MSCharged" android:versionCode="2" android:versionName="0.1.1">
-  <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="35"/>
+  <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
   <uses-permission android:name="android.permission.INTERNET"/>
   <uses-permission android:name="android.permission.VIBRATE"/>
   <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
+  <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29"/>
+  <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29"/>
   <application android:label="MSCharged" android:isGame="true" android:appCategory="game" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:debuggable="false" android:extractNativeLibs="true" android:requestLegacyExternalStorage="true" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
     <!-- Tolak pembatasan FPS dari Game Mode Android. -->
     <meta-data android:name="android.game_mode_config" android:resource="@xml/game_mode_config"/>
