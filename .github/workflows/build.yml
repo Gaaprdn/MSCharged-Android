@@ -105,11 +105,11 @@ jobs:
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION"
           fi
           BIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$BIN/aarch64-linux-android33-clang"
-          export CC_aarch64_linux_android="$BIN/aarch64-linux-android33-clang"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$BIN/aarch64-linux-android26-clang"
+          export CC_aarch64_linux_android="$BIN/aarch64-linux-android26-clang"
           export AR_aarch64_linux_android="$BIN/llvm-ar"
-          export CFLAGS_aarch64_linux_android="--target=aarch64-linux-android33"
-          export CXXFLAGS_aarch64_linux_android="--target=aarch64-linux-android33"
+          export CFLAGS_aarch64_linux_android="--target=aarch64-linux-android26"
+          export CXXFLAGS_aarch64_linux_android="--target=aarch64-linux-android26"
           PGO_MODE="${{ inputs.pgo_mode || 'auto' }}"
           # auto (termasuk build dari push/ekstrak): ikuti isi file pgo/MODE.
           if [ "$PGO_MODE" = "auto" ]; then
@@ -138,7 +138,7 @@ jobs:
           echo "Konfigurasi PGO: mode=$PGO_MODE, thinlto=$THINLTO_FLAG"
           cmake -S recharged --preset release -B recharged/build/android \
             -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
-            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-33 \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 \
             -DBUILD_TESTING=OFF \
             -DANDROID_STL=c++_shared \
             -DANDROID_ALLOW_UNDEFINED_SYMBOLS=ON \
