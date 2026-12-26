@@ -52,7 +52,12 @@ public final class StrikersStorage {
             File[] files = internalLogs.listFiles();
             if (files != null) {
                 for (File f : files) {
-                    if (f.getName().endsWith(".profraw")) copyFile(f, new File(outDir, f.getName()));
+                    if (f.getName().endsWith(".profraw")) {
+                        File out = new File(outDir, f.getName());
+                        copyFile(f, out);
+                        // Pindahkan, agar profil lama tidak disalin ulang terus.
+                        if (out.length() == f.length()) f.delete();
+                    }
                 }
             }
         } catch (Throwable t) {

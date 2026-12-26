@@ -37,7 +37,7 @@ static void dumpThreads(int at) {
         if (!done) continue;
         bool ours = false; Dl_info info;
         for (int i = 0; i < depth; i++)
-            if (dladdr(frames[i], &info) && info.dli_fname && strstr(info.dli_fname, "id.uji.recharged")) ours = true;
+            if (dladdr(frames[i], &info) && info.dli_fname && strstr(info.dli_fname, "recomp.PrdnID.MSCharged")) ours = true;
         if (!ours) continue;
         __android_log_print(ANDROID_LOG_WARN, "Recharged", "DUMP %ds thread %.40s", at, stat);
         for (int i = 0; i < depth; i++) {

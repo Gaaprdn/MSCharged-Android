@@ -503,7 +503,7 @@ int DrawFooter(const Painter& p, const Fonts& fonts, float half_width, const Foo
     const float creditSize = kSmallSize * 1.15f;
     const float cx = -half_width + 36.0f;
     const char* team = "MSCharged PRDN Team.";
-    const char* ver = "v0.3.4";
+    const char* ver = "v0.1.1";
     p.Text(fonts.row, creditSize, cx, kFooterY, team, p.Col(244, 244, 246), 0.0f);
     const float chipX0 = cx + p.TextWidth(fonts.row, creditSize, team) + 18.0f;
     const float chipW = std::max(88.0f, p.TextWidth(fonts.small, creditSize * 0.9f, ver) + 28.0f);

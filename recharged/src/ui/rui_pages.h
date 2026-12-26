@@ -66,11 +66,12 @@ enum class PageId
 // Options open it).
 enum SettingsCategory
 {
-    kSettingsDisplay = 0,
-    kSettingsSound = 1,
-    kSettingsControls = 2,
-    kSettingsAdvanced = 3,
-    kSettingsCredits = 4,
+    kSettingsGameplay = 0,
+    kSettingsDisplay = 1,
+    kSettingsSound = 2,
+    kSettingsControls = 3,
+    kSettingsAdvanced = 4,
+    kSettingsCredits = 5,
 };
 
 // The search setup's key (PageId::Setup).
@@ -295,6 +296,19 @@ bool IsGoalieSave();
 
 void RequestLayoutEdit();
 bool TakeLayoutEditRequest();
+
+// Unlock all: Java meminta password, lalu membalas di sini.
+void RequestUnlock();
+bool TakeUnlockRequest();
+void GrantUnlock();
+bool TakeUnlockGrant();
+bool UnlockGranted();
+
+// Mode dev: ketuk versi 10x, lalu masukkan kode.
+void RequestDev();
+bool TakeDevRequest();
+void EnableDev();
+bool DevEnabled();
 
 // 0 = Off, 1 = Simple, 2 = Mario (matches FpsOverlayView.STYLE_*)
 void SetFpsSkin(int skin);

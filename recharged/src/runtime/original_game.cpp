@@ -2,7 +2,6 @@
 #include "platform/alert_sound.h"
 #include "platform/app_icon.h"
 #include "platform/hotkey_filter.h"
-#include "platform/community.h"
 #include "platform/screenshot_hotkey.h"
 #include "platform/window_fit.h"
 #include "runtime/original_game.h"
@@ -237,10 +236,6 @@ std::atomic<unsigned> sWatchEndPresses{0};
 // the SHOW of the box about friends.
 std::atomic<int> sStatusCancels{0};
 std::atomic<int> sStatusFriends{0};
-// Presses on the community's Discord badge on the main menu (its player's A
-// there, which the game's main menu takes as well), for the host loop.
-std::atomic<int> sCommunityClicks{0};
-
 // A gamepad profile ([gamepad_profileN], a built-in one) as the game plays it.
 mscharged::platform::GamepadProfile GamepadProfileOf(const mscharged::Settings::PadProfile& profile)
 {
@@ -4106,6 +4101,14 @@ const bool setWindowSize=true;
         };
         auto applyOption=[&](const mscharged::overlay::GameOptionChange& change) {
             const std::size_t index=mscharged::GameTweakIndex(change.tweak);
+#if defined(__ANDROID__)
+            // Unlock all butuh password (dialog di sisi Java).
+            if(change.on && change.tweak==mscharged::GameTweak::UnlockAll
+               && !mscharged::ui::android_bridge::UnlockGranted()) {
+                mscharged::ui::android_bridge::RequestUnlock();
+                return;
+            }
+#endif
             if(index<optionTweaks.size()) {
                 optionTweaks[index]=change.on;
                 try {
@@ -7277,19 +7280,13 @@ const bool setWindowSize=true;
                 }
                 else hostOverlay->SetHint(menus && panelHint->until ? panelHint : replayHint);
             }
-            // The community's Discord badge while the main menu is the game's
-            // screen (nothing over it: no popup, no other menu), a few times a
-            // second; the overlay hides it while Recharged's menus show.
+            // Apakah menu utama yang sedang tampil (untuk berita teman).
             if(hostOverlay && now-communityChecked>=std::chrono::milliseconds(250)) {
                 communityChecked=now;
                 constexpr int kMainMenu=1; // SceneList's SCENE_MAIN_MENU
                 ChargedPresenceSnapshot game{};
                 onMainMenu=presenceSnapshot && presenceSnapshot(&game,sizeof game) && !game.in_match
                     && game.scene_count>0 && game.scenes[0]==kMainMenu;
-                std::optional<mscharged::runtime::HostOverlay::Community> community;
-                if(onMainMenu)
-                    community=mscharged::runtime::HostOverlay::Community{mscharged::texts::T("menus.community.text")};
-                hostOverlay->SetCommunity(std::move(community),now);
                 // The game's hands over the badge and the status, not under
                 // them: the host draws them there.
                 if(hostMenus) hostMenus->SetCursorsOnTop(onMainMenu);
@@ -7354,20 +7351,6 @@ const bool setWindowSize=true;
                 if(hostMenus) hostMenus->OpenFriends();
 #endif
             }
-            // A click on the community's badge: its invite in the browser.
-            if(sCommunityClicks.exchange(0)>0) {
-#if defined(MSCHARGED_HAS_GAME_OVERLAY)
-                const bool opened=SDL_OpenURL(mscharged::platform::kCommunityInvite);
-                mscharged::platform::SessionLogLine(opened ? "Menus: the community's Discord invite opened"
-                    : std::string("Menus: the community's Discord invite did not open (")+SDL_GetError()+")");
-                // Without a browser: the link to type (without its https://).
-                std::string link=mscharged::platform::kCommunityInvite;
-                if(link.rfind("https://",0)==0) link.erase(0,8);
-                if(hostOverlay)
-                    hostOverlay->ShowMessage(opened ? std::string(mscharged::texts::T("menus.community.opening"))
-                        : mscharged::texts::T("menus.community.failed",{{"link",link}}),now);
-#endif
-            }
             if(hostOverlay) {
 #if defined(__SWITCH__)
                 {
@@ -7413,7 +7396,9 @@ const bool setWindowSize=true;
                     ChargedPresenceSnapshot snap{};
                     const bool snapped=presenceSnapshot(&snap,sizeof snap);
                     goalieSave=snapped && snap.mega_save!=0;
-                    if(snapped && snap.scene_count>0) {
+                    // Saat match tumpukan scene kosong (hanya terisi ketika pause),
+                    // jadi in_match harus ikut diperiksa agar DRS cutscene berjalan.
+                    if(snapped && (snap.scene_count>0 || snap.in_match)) {
                         menuActive=!(snap.in_match && snap.mode!=2 && !snap.match_menu);
                         if(!menuActive) {
                             // GS_KICKOFF(1), GS_GAMEPLAY(5), GS_OVERTIME(6) = gameplay aktif;
@@ -7425,6 +7410,8 @@ const bool setWindowSize=true;
                 }
                 mscharged::ui::android_bridge::SetMenuOpen(hostMenus && hostMenus->IsShown());
                 mscharged::ui::android_bridge::SetGoalieSave(goalieSave);
+                if(mscharged::ui::android_bridge::TakeUnlockGrant())
+                    applyOption({mscharged::GameTweak::UnlockAll,true});
                 if(framePacing) framePacing->SetMenuActive(menuActive);
                 if(const int preset=mscharged::ui::android_bridge::TakeGraphicsPreset(); preset>=0) {
                     const bool perf=(preset<=1);
@@ -7541,7 +7528,7 @@ const bool setWindowSize=true;
                                                (*area)[3]*toWindowY};
                 };
                 const auto statusButton=[&] { return inWindow(hostOverlay->StatusActionArea()); };
-                bool hover=false,communityHover=false;
+                bool hover=false;
 #if !defined(__SWITCH__) // no mouse there (and sdl3on2 has no SDL_GetMouseFocus)
                 if(const auto button=statusButton(); button && SDL_GetMouseFocus()==host.window) {
                     float mouseX=0,mouseY=0;
@@ -7564,14 +7551,11 @@ const bool setWindowSize=true;
                             && at->y<(*area)[3];
                     };
                     const float surfaceWidth=float(size.native_fb_width),surfaceHeight=float(size.native_fb_height);
-                    const auto badge=hostOverlay->CommunityArea();
                     const auto statusArea=hostOverlay->StatusActionArea();
                     const auto pointer=hostMenus->MainMenuPointer(surfaceWidth,surfaceHeight);
                     const auto press=hostMenus->TakeMainMenuPress(surfaceWidth,surfaceHeight);
-                    communityHover=within(badge,pointer);
                     hover=hover || within(statusArea,pointer);
-                    if(within(badge,press)) sCommunityClicks.fetch_add(1);
-                    else if(within(statusArea,press)) (friendBoxShown ? sStatusFriends : sStatusCancels).fetch_add(1);
+                    if(within(statusArea,press)) (friendBoxShown ? sStatusFriends : sStatusCancels).fetch_add(1);
                 }
 #endif
 #if defined(MSCHARGED_HAS_ONLINE_SERVER_OVERRIDE) && !defined(__SWITCH__)
@@ -7592,7 +7576,6 @@ const bool setWindowSize=true;
                 }
 #endif
                 hostOverlay->SetStatusHover(hover);
-                hostOverlay->SetCommunityHover(communityHover);
                 hostOverlay->Update(size.native_fb_width,size.native_fb_height,now);
                 if(const auto button=statusButton())
                     mscharged::platform::SetHotkeyClickArea(mscharged::platform::HostClickStatus,
@@ -7928,6 +7911,22 @@ JNIEXPORT jboolean JNICALL Java_id_uji_recharged_NativeBridge_nativeIsMenuOpen(J
 JNIEXPORT jboolean JNICALL Java_id_uji_recharged_NativeBridge_nativeIsGoalieSave(JNIEnv*, jclass)
 {
     return mscharged::ui::android_bridge::IsGoalieSave() ? JNI_TRUE : JNI_FALSE;
+}
+JNIEXPORT jboolean JNICALL Java_id_uji_recharged_NativeBridge_nativeTakeUnlockRequest(JNIEnv*, jclass)
+{
+    return mscharged::ui::android_bridge::TakeUnlockRequest() ? JNI_TRUE : JNI_FALSE;
+}
+JNIEXPORT void JNICALL Java_id_uji_recharged_NativeBridge_nativeGrantUnlock(JNIEnv*, jclass)
+{
+    mscharged::ui::android_bridge::GrantUnlock();
+}
+JNIEXPORT jboolean JNICALL Java_id_uji_recharged_NativeBridge_nativeTakeDevRequest(JNIEnv*, jclass)
+{
+    return mscharged::ui::android_bridge::TakeDevRequest() ? JNI_TRUE : JNI_FALSE;
+}
+JNIEXPORT void JNICALL Java_id_uji_recharged_NativeBridge_nativeEnableDev(JNIEnv*, jclass)
+{
+    mscharged::ui::android_bridge::EnableDev();
 }
 JNIEXPORT jboolean JNICALL Java_id_uji_recharged_NativeBridge_nativeTakeLayoutEditRequest(JNIEnv*, jclass)
 {

@@ -99,6 +99,14 @@ public final class TouchControlsOverlay extends View {
         @Override public void run() {
             if (!polling) return;
             boolean dirty = false;
+            if (NativeBridge.takeUnlockRequest()) {
+                releaseAll();
+                UnlockDialog.show(getContext());
+            }
+            if (NativeBridge.takeDevRequest()) {
+                releaseAll();
+                DevDialog.show(getContext());
+            }
             if (NativeBridge.takeLayoutEditRequest()) {
                 releaseAll();
                 editMode = true;

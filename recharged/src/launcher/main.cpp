@@ -44,7 +44,6 @@
 #include "mscharged/build_version.h"
 #include "overlay/flags.h"
 #include "overlay/ranks.h"
-#include "platform/community.h"
 #include "platform/competitive_rules.h"
 #include "platform/utf8.h"
 #include "platform/parse_float.h"
@@ -12797,7 +12796,6 @@ private:
         AboutBanner();
         AboutDevelopers();
         AboutThanks();
-        AboutCommunity();
         AboutFoundations();
         AboutBuild();
     }
@@ -12995,22 +12993,6 @@ private:
         ImGui::Dummy({0, Dp(4)});
         static constexpr const char* decompilers[] = {"Jasu14", "vZylev", "GoldenPalazzo"};
         NamePills("##decompilers", decompilers, std::size(decompilers), true);
-        EndCard();
-    }
-
-    // The Mario Strikers community's Discord server: what it is, a thank you
-    // and the way in.
-    void AboutCommunity()
-    {
-        const auto& fonts = CurrentFonts();
-        BeginCard("##community", texts::T("settings.about.community.title"), nullptr, Icon::Discord, 0.0f,
-                  color::discord);
-        TextWrappedColored(fonts.body, color::soft, texts::T("settings.about.community.about"));
-        TextWrappedColored(fonts.body, color::text, texts::T("settings.about.community.thanks"));
-        ImGui::Dummy({0, Dp(4)});
-        if (DiscordButton("join_discord", texts::T("settings.about.community.join"), Dp(220, 40)))
-            SDL_OpenURL(platform::kCommunityInvite);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", platform::kCommunityInvite);
         EndCard();
     }
 

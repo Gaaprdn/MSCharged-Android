@@ -10,6 +10,26 @@ public final class NativeBridge {
     public static native boolean nativeIsMenuOpen();
     public static native boolean nativeIsGoalieSave();
     public static native boolean nativeTakeLayoutEditRequest();
+    public static native boolean nativeTakeUnlockRequest();
+    public static native void nativeGrantUnlock();
+    public static native boolean nativeTakeDevRequest();
+    public static native void nativeEnableDev();
+
+    public static boolean takeDevRequest() {
+        try { return nativeTakeDevRequest(); } catch (Throwable ignored) { return false; }
+    }
+
+    public static void enableDev() {
+        try { nativeEnableDev(); } catch (Throwable ignored) {}
+    }
+
+    public static boolean takeUnlockRequest() {
+        try { return nativeTakeUnlockRequest(); } catch (Throwable ignored) { return false; }
+    }
+
+    public static void grantUnlock() {
+        try { nativeGrantUnlock(); } catch (Throwable ignored) {}
+    }
     public static native void nativeSetFpsSkin(int skin);
     public static native int nativeTakeFpsSkinFromNative();
 

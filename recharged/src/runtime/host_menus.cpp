@@ -477,8 +477,7 @@ void HostMenus::MenuKey(MenuInput::MenuKey key, int channel)
     // F2: straight to Recharged's gameplay options (in a match only the menu
     // opens: ServiceMatchPages).
     if (key == MenuInput::MenuKey::Options) {
-        Push(ui::PageId::Options);
-        Push(ui::PageId::Gameplay);
+        Push(ui::PageId::Settings, ui::kSettingsGameplay);
     }
     // Development captures: RECHARGED_CAPTURE_PAGE=settings:N or gameplay:N
     // opens that category of the page under the menu the first time it opens
@@ -895,7 +894,7 @@ void HostMenus::Service(const ChargedMenuSnapshot* menu, Clock::time_point now)
     if (scene == CHARGED_MENU_OPTIONS) {
         if (menu_.ready && !anchorDone_ && pages_.empty()) {
             channel_ = -1;
-            Push(ui::PageId::Options, 0, {}, Origin::Anchored);
+            Push(ui::PageId::Settings, ui::kSettingsGameplay, {}, Origin::Anchored);
         }
         if (menu_.leaving && Opened(Origin::Anchored)) {
             anchorDone_ = true;

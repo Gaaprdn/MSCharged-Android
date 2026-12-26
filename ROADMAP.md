@@ -1,6 +1,6 @@
 # Roadmap Performa MSCharged Android
 
-_Terakhir diperbarui: 2026-12-25 (berdasarkan repo `origin/main` commit `feb5fd8`)_
+_Terakhir diperbarui: 2026-12-26 (berdasarkan repo `origin/main` commit `feb5fd8`)_
 
 ## Target
 - 60 FPS stabil (waktu frame di bawah 16,7 ms) saat pertandingan ramai.
@@ -60,6 +60,26 @@ _Catatan tambahan: CI saat ini masih membangun ke-4 modul region (`_us`, `_eu`, 
 - [x] Sambungkan `decode_memo.hpp` ke `command_processor.cpp` dan `gx.cpp` sebagai patch baru di `recharged/patches/aurora/` (`0139-memoize-gx-array-rebind-and-bind-group-lookup.patch`, commit `012e36d`).
 - [x] Periksa apakah patch MSCharged sudah punya optimasi serupa (sudah dicatat di header patch `0139`: XF register sudah ditangani di `store_xf_f32()`, `SourceDigestMemo` sengaja dilewati agar tidak berisiko tekstur basi; patch FIFO `0005`, `0007`, `0008`, `0010` dari `aurora-switch` juga sudah diport sebagai `0140` dan `0141`).
 - [~] Waktu FIFO turun dari patokan awal **6,67 ms** menjadi **2,45 ms** (`135021`); tinggal konfirmasi grafis tidak rusak di build terbaru (`feb5fd8`).
+
+### FPS drop di cutscene, replay, selebrasi (2026-12-26)
+- [x] Penyebab pemicu: DRS cutscene (maks. 720p) sudah ada tetapi tidak pernah aktif, karena status match hanya dibaca saat `scene_count > 0` (saat match kosong kecuali pause). Log sesi 06:53 tidak memuat satu pun baris `cutscene DRS`.
+- [~] Perbaikan di `original_game.cpp` (ikut memeriksa `in_match`), **belum teruji lewat build**.
+- [ ] Tes di HP: log harus memuat `Display: cutscene DRS cap -> 720p`; kirim `frame-times_*.csv` bila masih drop.
+
+- [~] `.profraw` kini dipindahkan (bukan disalin) ke `PrdnID/Strikers/logs/`, agar file lama tidak muncul lagi (belum teruji).
+
+## Rilis 0.1.1 (rilis resmi pertama)
+- [~] Versi diubah ke 0.1.1 (`versionCode` 2), belum teruji lewat build.
+- [~] Lencana/tautan komunitas Discord dan bagian Discord di Settings dihapus permanen.
+- [ ] Pasang 4 secret keystore baru di GitHub, lalu build.
+- [ ] Uji pemasangan bersih di HP, lalu buat GitHub Release dengan tag `v0.1.1`.
+
+### Ikon, identitas, dan menu (2026-12-26)
+- [~] Ikon baru, paket `recomp.PrdnID.MSCharged`, nama `MSCharged`, teks versi 0.1.1.
+- [~] Gameplay digabung ke Settings (tab GAMEPLAY).
+- [~] Unlock all meminta password, dengan disclaimer dan tautan Telegram.
+- [~] `debuggable="false"`; mode dev lewat ketuk VERSION 10x (Settings > Credits) dan kode.
+- [ ] Uji semuanya lewat build.
 
 ## Fase 4: Sisa hambatan
 - [ ] Selidiki thread game saat frame 45-55 ms.

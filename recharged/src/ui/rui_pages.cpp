@@ -99,7 +99,7 @@ void DrawMenu(const PageModel& model, List& list, PageActions& actions)
         const std::string waiting = FriendListText(model);
         if (list.Plate(T("menus.menu.online"), nullptr, true, waiting.empty() ? nullptr : waiting.c_str()))
             actions.open = PageId::Online;
-        if (list.Plate(T("menus.menu.options"))) actions.open = PageId::Options;
+        if (list.Plate(T("menus.menu.options"))) actions.open = PageId::Settings;
     }
     if (list.Plate(T("menus.menu.quit"))) actions.open = PageId::Quit;
 }
@@ -1083,12 +1083,6 @@ void DrawAdvanced(const PageModel& model, List& list, PageActions& actions)
     list.Caption(Upper(T("settings.advanced.interface.title")).c_str());
     cycle(T("settings.advanced.interface.menu_language.name"), settings.menu_languages, settings.menu_language,
           T("settings.advanced.interface.menu_language.about"), GameSetting::MenuLanguage);
-    list.Caption(T("menus.advanced.discord"));
-    if (settings.discord_available)
-        SettingSwitch(list, actions, T("menus.advanced.discord_status"), settings.discord_status,
-                      GameSetting::DiscordStatus, T("menus.advanced.discord_status_about"));
-    SettingSwitch(list, actions, T("menus.advanced.discord_pictures"), settings.discord_pictures,
-                  GameSetting::DiscordPictures, T("menus.advanced.discord_pictures_about"));
     list.Caption(T("menus.advanced.launcher"));
     if (settings.reopen_known)
         SettingSwitch(list, actions, T("menus.advanced.reopen_launcher"), settings.reopen_launcher,
@@ -2715,7 +2709,7 @@ std::vector<std::string> PageCategories(PageId id, const PageModel& model)
         return names;
     }
     case PageId::Settings:
-        return {T("menus.settings.display"), T("menus.settings.sound"), T("menus.settings.controls"),
+        return {"GAMEPLAY", T("menus.settings.display"), T("menus.settings.sound"), T("menus.settings.controls"),
                 T("menus.settings.advanced"), "CREDITS"};
     case PageId::Leaderboard:
     {
@@ -2764,7 +2758,26 @@ void DrawPage(PageId id, int category, const std::string& key, const PageModel& 
     case PageId::Quit: DrawQuit(model, list, actions); break;
     case PageId::Gameplay: DrawGameplay(category, model, list, actions); break;
     case PageId::Settings:
-        if (category == kSettingsSound) DrawSound(model, list, actions);
+        if (category == kSettingsGameplay)
+        {
+            // Opsi gameplay tidak bisa diubah selagi match berjalan.
+            if (model.in_match) list.Note("Gameplay hanya bisa diubah di luar pertandingan.");
+            else
+                for (int group = 0; group < int(overlay::GameOptionGroups().size()); ++group)
+                {
+                    list.Caption(Upper(overlay::GameOptionGroups()[std::size_t(group)].short_title).c_str());
+                    DrawGameplay(group, model, list, actions);
+                }
+            if (!model.in_match && android_bridge::DevEnabled())
+            {
+                list.Caption("DEVELOPER");
+                const std::size_t index = GameTweakIndex(GameTweak::OverrideRetailMenus);
+                if (const auto next = list.Switch("Override retail menus (Dev)", model.overlay.options.tweaks[index],
+                                                  "Berlaku setelah game dibuka ulang."))
+                    actions.option = overlay::GameOptionChange{GameTweak::OverrideRetailMenus, *next};
+            }
+        }
+        else if (category == kSettingsSound) DrawSound(model, list, actions);
         else if (category == kSettingsControls) DrawControls(model, list, actions);
         else if (category == kSettingsAdvanced) DrawAdvanced(model, list, actions);
         else if (category == kSettingsCredits)
@@ -2777,11 +2790,20 @@ void DrawPage(PageId id, int category, const std::string& key, const PageModel& 
             list.Info("ONLINE & RANKED", "MarioStrikers.gg");
             list.Info("ORIGINAL GAME", "Next Level Games, Nintendo");
             list.Info("OPTIMIZATION", "PGO + ThinLTO");
-            list.Info("VERSION", "0.3.4");
+            if (list.Row("VERSION", "0.1.1"))
+            {
+                static int taps = 0;
+                if (++taps >= 10)
+                {
+                    taps = 0;
+                    if (!android_bridge::DevEnabled()) android_bridge::RequestDev();
+                }
+            }
             list.Caption("CONTRIBUTORS");
             list.Info("CODING ASSISTANT", "Claude & Antigravity");
             list.Info("BUILD & RELEASE", "GitHub");
             list.Info("GRAPHIC DESIGN", "Gemini");
+            if (model.credits && list.Plate(T("menus.options.credits"))) actions.credits = true;
         }
         else DrawDisplay(model, list, actions);
         break;
@@ -2849,6 +2871,19 @@ bool IsGoalieSave() { return s_goalieSave.load(std::memory_order_relaxed); }
 
 void RequestLayoutEdit() { s_layoutEditReq.store(true, std::memory_order_release); }
 bool TakeLayoutEditRequest() { return s_layoutEditReq.exchange(false, std::memory_order_acq_rel); }
+
+static std::atomic<bool> s_unlockReq{false}, s_unlockGrant{false}, s_unlocked{false};
+void RequestUnlock() { s_unlockReq.store(true); }
+bool TakeUnlockRequest() { return s_unlockReq.exchange(false); }
+void GrantUnlock() { s_unlocked.store(true); s_unlockGrant.store(true); }
+bool TakeUnlockGrant() { return s_unlockGrant.exchange(false); }
+bool UnlockGranted() { return s_unlocked.load(); }
+
+static std::atomic<bool> s_devReq{false}, s_dev{false};
+void RequestDev() { s_devReq.store(true); }
+bool TakeDevRequest() { return s_devReq.exchange(false); }
+void EnableDev() { s_dev.store(true); }
+bool DevEnabled() { return s_dev.load(); }
 
 void SetFpsSkin(int skin)
 {
