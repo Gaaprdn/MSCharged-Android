@@ -12,6 +12,7 @@
 #include "bootstrap/display_shape.h"
 #include "bootstrap/launch_options.h"
 #include "bootstrap/watch_link.h"
+#include "platform/community.h"
 #include "platform/watch_link_handler.h"
 #include "bootstrap/graphics_backend.h"
 #include "bootstrap/table_texts.h"

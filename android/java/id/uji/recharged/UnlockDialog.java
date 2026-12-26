@@ -17,7 +17,7 @@ import android.widget.Toast;
 // Dialog password untuk "Unlock all".
 final class UnlockDialog {
     private static final String PASSWORD = "310820";
-    private static final String LINK = "t.me/prdni";
+    private static final String LINK = "t.me/PrdnID";
     private static AlertDialog open;
 
     private UnlockDialog() {}

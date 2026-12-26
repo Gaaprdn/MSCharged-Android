@@ -10,4 +10,3 @@ HAPUS: android/assets/touch/right.png
 HAPUS: pgo/pgo_16888.profraw
 HAPUS: pgo/pgo_19676.profraw
 HAPUS: pgo/default.profdata
-HAPUS: recharged/src/platform/community.h

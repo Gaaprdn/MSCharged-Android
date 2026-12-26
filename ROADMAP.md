@@ -79,7 +79,13 @@ _Catatan tambahan: CI saat ini masih membangun ke-4 modul region (`_us`, `_eu`, 
 - [~] Gameplay digabung ke Settings (tab GAMEPLAY).
 - [~] Unlock all meminta password, dengan disclaimer dan tautan Telegram.
 - [~] `debuggable="false"`; mode dev lewat ketuk VERSION 10x (Settings > Credits) dan kode.
+- [x] README rilis (termasuk bagian Legal dengan repo build) ditulis ulang.
 - [ ] Uji semuanya lewat build.
+
+### Perbaikan build (2026-12-26)
+- [x] Build gagal di `launcher/main.cpp`: `kQuickGuide`/`kManual` ikut terhapus bersama `community.h`; dipulihkan.
+- [~] Link Telegram di dialog Unlock all menjadi `t.me/PrdnID`.
+- [ ] Build ulang (tahap link, Java, dan kemas APK belum pernah tercapai).
 
 ## Fase 4: Sisa hambatan
 - [ ] Selidiki thread game saat frame 45-55 ms.
