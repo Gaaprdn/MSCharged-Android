@@ -19,6 +19,9 @@
 #include <pthread.h>
 #include <sys/mman.h>
 #include <time.h>
+#if defined(__ANDROID__)
+#include <unwind.h>
+#endif
 #if !defined(__APPLE__)
 #include <link.h>
 #endif
@@ -197,6 +200,35 @@ void RollbackSleepMs(unsigned milliseconds)
     nanosleep(&pause, nullptr);
 }
 #else
+#if defined(__ANDROID__) && __ANDROID_API__ < 33
+// Bionic baru punya backtrace() mulai API 33: pakai unwinder bawaan NDK.
+namespace
+{
+struct UnwindState
+{
+    void** frames;
+    int capacity, count, skip;
+};
+
+_Unwind_Reason_Code CollectFrame(_Unwind_Context* context, void* data)
+{
+    auto& state = *static_cast<UnwindState*>(data);
+    const std::uintptr_t pc = _Unwind_GetIP(context);
+    if (!pc) return _URC_NO_REASON;
+    if (state.skip > 0) { --state.skip; return _URC_NO_REASON; }
+    if (state.count >= state.capacity) return _URC_END_OF_STACK;
+    state.frames[state.count++] = reinterpret_cast<void*>(pc);
+    return _URC_NO_REASON;
+}
+}
+
+int RollbackCallStack(void** frames, int capacity)
+{
+    UnwindState state{frames, capacity, 0, 1}; // lewati frame fungsi ini
+    _Unwind_Backtrace(CollectFrame, &state);
+    return state.count;
+}
+#else
 int RollbackCallStack(void** frames, int capacity)
 {
     void* all[130];
@@ -205,6 +237,7 @@ int RollbackCallStack(void** frames, int capacity)
     std::copy(all + 1, all + 1 + count, frames);
     return count;
 }
+#endif
 
 std::uintptr_t RollbackModuleBase(const void* address)
 {

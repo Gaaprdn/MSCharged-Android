@@ -66,6 +66,11 @@ std::int32_t WriteOriginalNANDBanner(const void* native_banner,
         throw std::logic_error("Original NAND banner write is still pending");
 #if defined(_WIN32)
     Snapshot copy(_aligned_malloc(SourceBytes, 32));
+#elif defined(__ANDROID__)
+    // Bionic baru punya aligned_alloc mulai API 28; posix_memalign ada di API 26.
+    void* block = nullptr;
+    if (posix_memalign(&block, 32, SourceBytes) != 0) block = nullptr;
+    Snapshot copy(block);
 #else
     Snapshot copy(std::aligned_alloc(32, SourceBytes));
 #endif
