@@ -1080,7 +1080,7 @@ int mscharged::RunOriginalGame(int argc, char** argv,
         mscharged::platform::SetSessionLogTimes(logLevel=="debug");
         config.logCallback=mscharged::platform::ConsoleLog;
         config.enableBackendValidation=launch.settings.graphics_validation;
-        config.vsync=launch.settings.vsync;
+        config.vsync=false;
         // display.antialiasing: Aurora multisampling of the original frame,
         // optionally shaded per sample; FXAA is the scanout's (below).
         const auto& antialiasing=mscharged::FindAntialiasing(launch.settings.antialiasing);
@@ -1904,42 +1904,23 @@ const bool setWindowSize=true;
         // display.frame_rate: above the original, Aurora
         // presents each frame as the game swaps and paces the next; VI retraces
         // keep their real rate for everything that counts them.
-        // display.background_throttle: in play, at most
-        // display.background_frame_rate while the window is minimized or,
-        // outside Steam's Game Mode, another window has the focus; the
-        // original's rate included.
         // The menus' DISPLAY page changes them while the game runs (pacePlay).
         std::optional<mscharged::runtime::HostFramePacing> framePacing;
         auto* configurePacing=reinterpret_cast<void(*)(void(*)())>(
             mscharged::platform::FindNativeModuleSymbol(module,"charged_configure_frame_pacing"));
-        // The background rate the settings ask for, 0 for none.
-        const auto backgroundRateOf=[interactive](const mscharged::Settings& settings,mscharged::FrameRate rate) {
-            int backgroundHz=interactive && settings.background_throttle ? settings.background_frame_rate : 0;
-            // 60 FPS holds nothing at the original rate.
-            if(rate.kind==mscharged::FrameRate::Kind::Original
-               && mscharged::BackgroundFrameRate(rate,backgroundHz,0.0)==rate) backgroundHz=0;
-            return backgroundHz;
-        };
         {
             const auto rate=mscharged::ParseFrameRate(launch.settings.frame_rate).value_or(mscharged::FrameRate{});
-            const int backgroundHz=backgroundRateOf(launch.settings,rate);
             std::string line="Frame rate: ";
             if(!configurePacing || !nativeSend)
                 line+=rate.kind==mscharged::FrameRate::Kind::Original ? mscharged::DescribeFramePacing(rate,{},0.0)
                     : "original (this build's game module has no frame pacing)";
-            else if(rate.kind==mscharged::FrameRate::Kind::Original && !backgroundHz)
+            else if(rate.kind==mscharged::FrameRate::Kind::Original)
                 line+=mscharged::DescribeFramePacing(rate,{},0.0);
             else {
-                framePacing.emplace(rate,launch.settings.vsync,host.window,configurePacing,backgroundHz,
+                framePacing.emplace(rate,false,host.window,configurePacing,0,
                     !mscharged::UnderGamescope());
                 line+=framePacing->Description();
             }
-            if(framePacing && backgroundHz)
-#if defined(__ANDROID__)
-                line+="; "+std::to_string(backgroundHz)+" FPS at most in the menu (540p)";
-#else
-                line+="; "+std::to_string(backgroundHz)+" FPS at most in the background";
-#endif
             mscharged::platform::SessionLogLine(line);
             std::fprintf(stderr,"%s\n",line.c_str());
         }
@@ -2342,7 +2323,6 @@ const bool setWindowSize=true;
         // Dynamic resolution (DRS): the size drawn now, and the frame-time history.
         std::string activeRenderResolution=renderResolution;
         bool drsSteppedDown=false;
-        bool menuResActive=false;
         int drsHeavyFrames=0,drsSmoothFrames=0;
         unsigned drsLastFrame=0;
         std::chrono::steady_clock::time_point drsLastTime{},drsCooldownUntil{};
@@ -3401,11 +3381,10 @@ const bool setWindowSize=true;
         // now: the host paces (or the game's VI again) from the next frame.
         auto pacePlay=[&] {
             const auto rate=mscharged::ParseFrameRate(launch.settings.frame_rate).value_or(mscharged::FrameRate{});
-            const int backgroundHz=backgroundRateOf(launch.settings,rate);
-            if(framePacing) framePacing->Configure(rate,launch.settings.vsync,backgroundHz);
+            if(framePacing) framePacing->Configure(rate,false,0);
             else if(configurePacing && nativeSend
-                    && (rate.kind!=mscharged::FrameRate::Kind::Original || backgroundHz)) {
-                framePacing.emplace(rate,launch.settings.vsync,host.window,configurePacing,backgroundHz,
+                    && rate.kind!=mscharged::FrameRate::Kind::Original) {
+                framePacing.emplace(rate,false,host.window,configurePacing,0,
                     !mscharged::UnderGamescope());
                 mscharged::platform::SessionLogLine("Frame rate: changed in the settings; "+framePacing->Description());
             }
@@ -4000,7 +3979,6 @@ const bool setWindowSize=true;
             settings.sharp=launch.settings.picture!="clean";
             settings.upscaling_shown=nativeSend && renderResolution!="window";
             settings.tv_border=launch.settings.tv_border;
-            settings.vsync=launch.settings.vsync;
             settings.frame_rates.clear();
             settings.frame_rate=-1;
             for(std::size_t n=0;n<std::size(mscharged::overlay::kFrameRates);++n) {
@@ -4008,11 +3986,6 @@ const bool setWindowSize=true;
                 if(launch.settings.frame_rate==mscharged::overlay::kFrameRates[n]) settings.frame_rate=int(n);
             }
             settings.frame_rate_other=frameRateName(launch.settings.frame_rate);
-            settings.background_rate=0;
-            if(launch.settings.background_throttle)
-                for(std::size_t n=0;n<std::size(mscharged::kBackgroundFrameRates);++n)
-                    if(launch.settings.background_frame_rate==mscharged::kBackgroundFrameRates[n])
-                        settings.background_rate=int(n)+1;
             settings.rumble=launch.settings.rumble;
             settings.rumble_strength=launch.settings.rumble_strength;
             settings.pointer_speed=launch.settings.pointer_speed;
@@ -4164,8 +4137,7 @@ const bool setWindowSize=true;
                     drsSteppedDown=false;
                     drsHeavyFrames=0;
                     drsSmoothFrames=0;
-                    if(!menuResActive)
-                        VISetFrameBufferScale(mscharged::RenderScale(renderResolution));
+                    VISetFrameBufferScale(mscharged::RenderScale(renderResolution));
 #else
                     VISetFrameBufferScale(mscharged::RenderScale(renderResolution));
 #endif
@@ -4293,32 +4265,12 @@ const bool setWindowSize=true;
                 };
                 break;
             }
-            case GameSetting::VSync:
-                launch.settings.vsync=on;
-                aurora_enable_vsync(on);
-                pacePlay();
-                mscharged::platform::SessionLogLine(std::string("Display: vsync ")+(on ? "on" : "off")+" (Settings)");
-                save=[on](mscharged::Settings& s) { s.vsync=on; };
-                break;
             case GameSetting::FrameRate:
                 if(change.value>=0 && std::size_t(change.value)<std::size(ov::kFrameRates)) {
                     const std::string rate=ov::kFrameRates[std::size_t(change.value)];
                     launch.settings.frame_rate=rate;
                     pacePlay();
                     save=[rate](mscharged::Settings& s) { s.frame_rate=rate; };
-                }
-                break;
-            case GameSetting::BackgroundRate:
-                if(change.value>=0 && std::size_t(change.value)<=std::size(mscharged::kBackgroundFrameRates)) {
-                    const bool throttle=change.value>0;
-                    if(throttle)
-                        launch.settings.background_frame_rate=mscharged::kBackgroundFrameRates[std::size_t(change.value)-1];
-                    launch.settings.background_throttle=throttle;
-                    pacePlay();
-                    save=[throttle,rate=launch.settings.background_frame_rate](mscharged::Settings& s) {
-                        s.background_throttle=throttle;
-                        s.background_frame_rate=rate;
-                    };
                 }
                 break;
             case GameSetting::Rumble:
@@ -7412,7 +7364,6 @@ const bool setWindowSize=true;
                 mscharged::ui::android_bridge::SetGoalieSave(goalieSave);
                 if(mscharged::ui::android_bridge::TakeUnlockGrant())
                     applyOption({mscharged::GameTweak::UnlockAll,true});
-                if(framePacing) framePacing->SetMenuActive(menuActive);
                 if(const int preset=mscharged::ui::android_bridge::TakeGraphicsPreset(); preset>=0) {
                     const bool perf=(preset<=1);
                     launch.settings.performance_mode=perf;
@@ -7433,20 +7384,7 @@ const bool setWindowSize=true;
                         +", effects="+(preset<=2 ? "off" : "on")
                         +", picture="+launch.settings.picture+")");
                 }
-                if(nativeSend && menuActive!=menuResActive) {
-                    menuResActive=menuActive;
-                    drsHeavyFrames=0;
-                    drsSmoothFrames=0;
-                    drsLastTime={};
-                    if(menuResActive) {
-                        VISetFrameBufferScale(mscharged::RenderScale("540p"));
-                        mscharged::platform::SessionLogLine("Display: menu resolution 540p");
-                    } else {
-                        VISetFrameBufferScale(mscharged::RenderScale(activeRenderResolution));
-                        mscharged::platform::SessionLogLine("Display: match resolution "+activeRenderResolution);
-                    }
-                }
-                if(nativeSend && !menuResActive && frames!=drsLastFrame) {
+                if(nativeSend && !menuActive && frames!=drsLastFrame) {
                     static constexpr std::array<std::string_view,6> kLadder{
                         "native","560p","720p","920p","1080p","window"};
                     constexpr int kCutsceneMaxIdx=2; // "720p"

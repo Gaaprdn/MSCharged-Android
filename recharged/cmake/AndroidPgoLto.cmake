@@ -8,6 +8,8 @@ set(MSCHARGED_PGO_MODE "OFF" CACHE STRING "PGO mode for Android builds: OFF, gen
 set_property(CACHE MSCHARGED_PGO_MODE PROPERTY STRINGS OFF generate use)
 set(MSCHARGED_PGO_PROFILE "" CACHE FILEPATH "Path to merged LLVM .profdata file for MSCHARGED_PGO_MODE=use")
 option(MSCHARGED_ENABLE_THINLTO "Enable ThinLTO (-flto=thin) for Android builds" OFF)
+# Tanpa rekaman PGO: ThinLTO tetap aktif sebagai optimasi.
+set(MSCHARGED_ENABLE_THINLTO ON)
 
 # Kumpulkan library statis/objek yang ikut ditautkan ke sebuah target (libmain.so).
 # Modul game (recharged_game_*.so) diproses terpisah di _mscharged_pgo_game_modules.

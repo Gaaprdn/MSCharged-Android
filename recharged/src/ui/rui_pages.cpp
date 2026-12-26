@@ -326,8 +326,6 @@ void DrawDisplay(const PageModel& model, List& list, PageActions& actions)
 #endif
 
     list.Caption(T("menus.display.motion"));
-    SettingSwitch(list, actions, T("menus.display.vsync"), settings.vsync, GameSetting::VSync,
-                  T("menus.display.vsync_about"));
     {
         // A rate of recharged.ini the page does not offer is shown as it is
         // until another is chosen.
@@ -350,20 +348,6 @@ void DrawDisplay(const PageModel& model, List& list, PageActions& actions)
                     actions.setting = GameSettingChange{GameSetting::FrameRate, *step > 0 ? 0 : offered - 1};
             }
     }
-    {
-        std::vector<std::string> rates{T("menus.display.background_off")};
-        for (const int rate : kBackgroundFrameRates) rates.push_back(std::to_string(rate));
-#if defined(__ANDROID__)
-        if (const auto picked = list.Choice("Menu", rates, settings.background_rate,
-                                            "Atur batas FPS saat di menu (resolusi menu otomatis 540p). Default 30."))
-            actions.setting = GameSettingChange{GameSetting::BackgroundRate, *picked};
-#else
-        if (const auto picked = list.Choice(T("menus.display.background"), rates, settings.background_rate,
-                                            T("menus.display.background_about")))
-            actions.setting = GameSettingChange{GameSetting::BackgroundRate, *picked};
-#endif
-    }
-
 #if defined(__ANDROID__)
     list.Caption("FPS METER");
     {

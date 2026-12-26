@@ -277,6 +277,11 @@ Settings Decode(const Values& values, bool builtin = false)
     s.picture = "sharp";
     s.tv_border = false;
     s.antialiasing = "off";
+    // Setelan lama "native" berarti 480p Wii: pakai resolusi layar device.
+    if (s.resolution == "native") s.resolution = "window";
+    // VSync mati dan tidak ada batas FPS khusus menu; frame rate tetap pilihan pemain.
+    s.vsync = false;
+    s.background_throttle = false;
 #endif
     number("audio.master_volume", s.master_volume, 0, 100);
     for (std::size_t n = 0; n < kSoundGroups.size(); ++n)

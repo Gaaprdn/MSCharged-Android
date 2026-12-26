@@ -101,6 +101,52 @@ static void* unpin(void*) {
     }
     return nullptr;
 }
+// Tiap 5 detik catat 4 thread paling sibuk: persen satu core dan nomor core-nya.
+static void* load(void*) {
+    static int ids[512]; static long ticks[512];
+    const long hz = sysconf(_SC_CLK_TCK);
+    for (;;) {
+        sleep(5);
+        struct { int pct, cpu; char name[32]; } top[4] = {};
+        DIR* dir = opendir("/proc/self/task");
+        if (!dir) continue;
+        while (dirent* e = readdir(dir)) {
+            int tid = atoi(e->d_name);
+            if (tid <= 0) continue;
+            char path[64], stat[512] = {0};
+            snprintf(path, sizeof path, "/proc/self/task/%d/stat", tid);
+            int fd = open(path, O_RDONLY);
+            if (fd < 0) continue;
+            read(fd, stat, sizeof stat - 1); close(fd);
+            char* open_ = strchr(stat, '('); char* close_ = strrchr(stat, ')');
+            if (!open_ || !close_) continue;
+            unsigned long user = 0, sys = 0; int cpu = -1;
+            char* rest = close_ + 2;
+            int field = 3;
+            for (char* t = strtok(rest, " "); t; t = strtok(nullptr, " "), field++) {
+                if (field == 14) user = strtoul(t, nullptr, 10);
+                if (field == 15) sys = strtoul(t, nullptr, 10);
+                if (field == 39) cpu = atoi(t);
+            }
+            int slot = tid % 512;
+            long now = (long)(user + sys);
+            int pct = ids[slot] == tid ? (int)((now - ticks[slot]) * 100 / (hz * 5)) : 0;
+            ids[slot] = tid; ticks[slot] = now;
+            for (int i = 0; i < 4; i++) {
+                if (pct <= top[i].pct) continue;
+                for (int j = 3; j > i; j--) top[j] = top[j - 1];
+                top[i].pct = pct; top[i].cpu = cpu;
+                snprintf(top[i].name, sizeof top[i].name, "%.*s", (int)(close_ - open_ - 1), open_ + 1);
+                break;
+            }
+        }
+        closedir(dir);
+        for (int i = 0; i < 4; i++)
+            if (top[i].pct > 0)
+                __android_log_print(ANDROID_LOG_INFO, "Recharged", "BEBAN: %s %d%% core %d", top[i].name, top[i].pct, top[i].cpu);
+    }
+    return nullptr;
+}
 static int fds[2];
 static void* pump(void*) {
     char buf[1024]; ssize_t n;
@@ -114,7 +160,8 @@ __attribute__((constructor)) static void redirect() {
     struct sigaction action = {};
     action.sa_handler = onDump; action.sa_flags = SA_RESTART;
     sigaction(SIGRTMIN + 5, &action, nullptr);
-    pthread_t w; pthread_create(&w, nullptr, watch, nullptr);
+    (void)watch;
+    pthread_t w; pthread_create(&w, nullptr, load, nullptr);
     pthread_t u; pthread_create(&u, nullptr, unpin, nullptr);
     if (pipe(fds)) return;
     setvbuf(stdout, nullptr, _IOLBF, 0); setvbuf(stderr, nullptr, _IONBF, 0);

@@ -113,7 +113,7 @@ struct Settings
     // per window pixel of the picture; native the Wii's 640x448; 2x-4x fixed
     // multiples of it. Viewport and projection stay the game's own.
 #if defined(__ANDROID__)
-    std::string resolution = "native";
+    std::string resolution = "window"; // resolusi layar device
 #else
     std::string resolution = "window";
 #endif
